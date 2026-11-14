@@ -2,7 +2,7 @@
 
 ---
 
-This is the first of three chapters about the **Sound Manager** in WL4Editor.
+This is the first of four chapters about the **Sound Manager** in WL4Editor. If you want a concrete, screenshot-backed replacement walkthrough first, see [Part 4](tutorials.html#sound-manager-4.md).
 
 It is written for someone who wants to change Wario Land 4's music or sound effects, but does not already know the GBA sound format. You do **not** need to know ARM assembly to use the basic workflow. You do need to understand a few objects in the ROM, because almost every mistake in sound editing is really a mistake about one of these objects:
 
@@ -13,6 +13,26 @@ It is written for someone who wants to change Wario Land 4's music or sound effe
 + saving a project does not automatically rewrite the exported files.
 
 The Sound Manager is a **project exporter/importer and a chunk writer**, not a DAW. Once that is clear, the rest is much less mysterious.
+
+---
+
+## Before you start: software checklist
+
+You do not need every item for every task, but this is the full toolchain used by the four chapters.
+
+| Software | What it is for | Required? |
+|---|---|---|
+| **WL4Editor** with Sound Manager | export/import/save the sound project; this is the main editor | yes |
+| **Wario Land 4 ROM** matching the supported sound layout | source data; ROM identity/version validation is handled by `FileIOUtils::LoadROMFile()` | yes |
+| **An `arm-none-eabi` toolchain** configured in WL4Editor | assembles `.s` files when saving | yes for Save |
+| **A MIDI-to-M4A compiler** (for example, a `mid2agb`-compatible build) | converts a MIDI to an MPlay `.s` source | only for MIDI workflows |
+| **The runtime required by that compiler** | DLLs or libraries needed by the compiler you use | only for the compiler |
+| **A MIDI notation editor** (for example MuseScore, if it supports the workflow you need) | inspect a `.mid`, check notes and rough playback | optional |
+| **An SF2 editor** (for example Polyphone) | inspect/edit the exported SoundFont (samples, instruments, presets) | optional |
+| **A GBA emulator** | test the edited ROM and its audio | strongly recommended |
+| **Plain text editor** | edit `.s` and `psg.json` without changing line endings | yes for manual edits |
+
+Tool names in this tutorial are examples, not hard dependencies. Use the MIDI compiler, SF2 editor, MIDI editor, emulator, and `arm-none-eabi` toolchain that are already configured on your machine. In particular, the Sound Manager only needs an `arm-none-eabi` assembler/linker/objcopy path; it does not require one specific vendor bundle.
 
 ---
 
@@ -46,7 +66,7 @@ This is the byte position in the `.gba` file:
 
 ```text
 0x0000000  first byte of the file
-0x0098028  the Song Table in the US ROM
+0x0098028  the Song Table in the supported vanilla ROM
 0x0232E0   the first song header
 0x078F970  roughly where WL4Editor's save area begins
 ```
@@ -104,7 +124,7 @@ Read this once now, then come back when a later section uses a term you have for
 |---|---|
 | **Song** | One playable piece of music or sound effect. A song is a header plus one or more track byte streams. |
 | **Song Table** | An array of 819 eight-byte entries at `0x98028`. Each entry points at a song header and stores two small player-related values, commonly called `ms` and `me`. |
-| **Song slot** | One index in the Song Table. Many slots are empty. The US ROM has 659 non-empty songs in the current export. |
+| **Song slot** | One index in the Song Table. Many slots are empty. The reference export has 659 non-empty songs. |
 | **Song header** | Four bytes of flags/priority/echo, a bank pointer, and a list of track pointers. |
 | **Track** | One MPlay/M4A byte stream. A song can have several tracks, one per musical part. |
 | **MPlay / M4A** | The GBA music driver family used by WL4 and by Sappy. It reads compact byte commands and drives voices. |
@@ -134,9 +154,9 @@ Read this once now, then come back when a later section uses a term you have for
 
 ---
 
-## 4. What is actually in the US ROM
+## 4. What is actually in the supported ROM
 
-The following values are the useful landmarks for the retail US `AWAE` ROM. They are the values the Sound Manager uses when it parses a vanilla ROM.
+The following values are the useful landmarks for the supported vanilla WL4 ROM. They are the values the Sound Manager uses when it parses that ROM. ROM identity/version validation belongs to `FileIOUtils::LoadROMFile()`; the Sound Manager assumes it receives a supported ROM.
 
 | Item | File offset / count |
 |---|---|
@@ -255,7 +275,9 @@ The retail bank layout is:
 | 9 | WarioVoiceSet | sub-bank | `0x97520` |
 | 10 | ReverseWind | music | `0x977F0` |
 
-The names are descriptive, not a strict rule about what every song does. A music song can select a sub-bank; a sound effect can share a bank with music. The bank id in the song header is what matters.
+The names are descriptive, not a strict rule about what every song does. A music song can select a sub-bank; a sound effect can share a bank with music. The song header stores a **voicegroup pointer**, not a small bank id; the Sound Manager maps known pointers to the display ids above.
+
+There is deliberately no bank id 4. `SoundBankBase[4]` is `0x00000` as a sentinel, and `parseBanks()` iterates only `{0,1,2,3,5,6,7,8,9,10}`. This is not a hidden ROM bank: the game reads the voicegroup pointer directly from the song header, and no valid vanilla song points at an id-4 bank. Do not try to place a bank at "id 4" unless you are also changing the tool's logical mapping and the song header data.
 
 A bank is up to 128 Programs. Each Program is 12 bytes. A bank also contains the voice records those Programs point at, and often key-split tables. The bank is therefore a **graph of pointers inside one region**, not a flat list of instruments.
 
@@ -522,9 +544,9 @@ The manifest is not a decorative index. The importer uses its hashes to decide w
 
 You do not need to edit anything yet. The goal of this first pass is to see the shape of the data.
 
-1. Open the US WL4 ROM in WL4Editor.
+1. Open a supported WL4 ROM in WL4Editor. ROM identity/version validation is handled by the loader.
 2. Open the **Sound Manager**.
-3. Look at the tree. You should see songs grouped by category (BGM, SFX, voice, fanfare, etc.), plus banks, programs under each bank, samples, and players.
+3. Look at the tree. Songs are a flat list sorted by song id; banks, programs under each bank, samples, and players are below them.
 4. Press **Export All**.
 5. Open the generated `<rom>_sound` folder.
 6. Open one `.s` file in a text editor. Find its `Song...:` label and its `Track...:` labels.
@@ -537,7 +559,33 @@ At this point you have a complete, reversible snapshot. Keep it. Before any seri
 
 ---
 
-## 9. What comes next
+## 9. Can sound objects be added or deleted?
+
+Short answer: **editing and replacing are supported; adding is limited; deleting is mostly not supported and should be avoided.** The ROM uses fixed global tables and pointer graphs, so "delete" is usually "remove the reference and leave an orphan", not "reclaim the slot".
+
+| Object | Add | Delete | Why |
+|---|---|---|---|
+| Song | Limited to an existing empty Song Table slot; the current Save path only replaces existing songs | Mark the table entry empty/silent; no table or chunk reclamation | Song Table has a fixed 819 entries at `0x98028`; changing its size needs game-code/table changes |
+| Bank | No | No | There are 11 fixed bank ids/base addresses in the engine and `SoundBankBase`; a new bank id is not a data-only change |
+| Program | A **simple sample Program** can use an unused in-range slot; new key-split/drum graphs cannot be created from scratch | Point to an unused/silent slot or leave it unreferenced; no automatic cleanup | 128 slots per bank are fixed; the bank's voice/sub-voice storage and key tables must already have room |
+| Voice / sub-voice | Update existing slots; add only when the target bank already has a compatible free slot | Not safely; other Programs and key tables may still reference it | Voice records are a pointer graph, not an independent list |
+| Sample | Yes, through the current new-sample path; the first save rewrites sample chunks to establish stable ids | No safe general delete; remove all references and the sample becomes an orphan | Sample ids and bank pointers are global; there is no garbage collector |
+| PSG Program | Edit existing raw PSG records; use an unused Program slot for a new simple assignment | Same as Program: remove references, no slot reclaim | PSG is stored as raw 12-byte records in the bank, not as a separate sample-like object |
+| Track | Add tracks up to the 16-track song limit | Delete a track by editing the `.s` header/pointers | Track count is one byte; the engine limit is 16 |
+| Chunk | Save allocates a new RATS chunk and points the table at it | Old chunks are left behind, not shrunk or reused deterministically | Rewriting the ROM in place would invalidate pointers and free-space assumptions |
+
+Practical rules:
+
++ **Replace, do not delete.** Point a song at silence, a Program at an unused slot, or stop referencing a sample.
++ **Do not delete the last reference to a sample or voice** and expect the bank to shrink. The current writer preserves the data graph and has no reference-counting garbage collector.
++ **Adding a song is not a normal Sound Manager operation.** The Song Table is fixed; an unused slot is the only plausible target, and the current writer expects existing song records.
++ **Adding a bank is not possible without engine/table changes.** Bank ids and base addresses are part of the game code.
++ **Adding a Program is only realistic when the target bank already has the required voice/sub-voice storage.** A new key split or drum kit is not created from a blank bank.
++ **Always keep the ROM and the exported project backed up** before testing an add/delete experiment. A save that appears to succeed can still leave dangling references.
+
+---
+
+## 10. What comes next
 
 Part 2 is the editing chapter:
 

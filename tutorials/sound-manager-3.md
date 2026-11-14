@@ -440,4 +440,43 @@ That is slower than editing everything at once, but it makes every failure expla
 
 ---
 
-Back to [Part 1: The ROM, the Banks, and the Vocabulary](tutorials.html#sound-manager-1.md), or [Part 2: Editing Songs, Samples, SF2 and PSG](tutorials.html#sound-manager-2.md).
+## 8. Which file should I change?
+
+Use this table before editing. The short rule is: **change the source layer that owns the value, then run Import All and Save once.**
+
+| Goal | Edit this | Leave alone |
+|---|---|---|
+| Song notes, tempo, pan, volume, `VOICE` changes, loop commands | `songs/<id>_*.s` | `songs/<id>_*.mid` (export-only), manifest hashes |
+| Song bank, player, ms/me, priority, echo, display name | the top-of-file metadata in `songs/<id>_*.s`: `@ wl4-bank`, `@ wl4-player`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, `@ wl4-echo`, `@ wl4-name` | the song header's bank placeholder; the writer fills it |
+| Sample PCM/audio | `samples/<id>_*.wav` | the sample's GBA pitch, loop flag, and loop start are not reliably changed by WAV metadata |
+| Sample loop flag/start or GBA pitch | the SoundFont/sample parameters (or a future sample-property editor); do not infer them from the WAV sample rate | `soundmanifest.json` hashes and addresses |
+| Instrument zone, key range, pan, ADSR, drum/key-split layout | `soundfont/WL4.sf2` | `psg.json` |
+| Preset bank/program assignment | `soundfont/WL4.sf2` | song `.s` bank metadata unless you intentionally move the song |
+| PSG program or sub-voice | `psg.json` | `soundfont/WL4.sf2` |
+| New sample | export the project, add the sample to the SF2/new-sample path, then Import All | manifest ids/hashes; let the exporter write them |
+| New simple sample Program | use an unused in-range Program slot via the SF2 import path | existing key-split/drum tables you do not understand |
+| Song name only | `@ wl4-name` in the `.s` | manifest `name` |
+| ROM addresses, SHA-1, track addresses, sample ids, bank bases | nothing; these are generated/read-only | every one of them |
+
+Important consequences:
+
++ **A song edit does not require touching samples or the SF2.** Import only the song `.s`, then Save.
++ **A sample edit does not require touching songs.** The song's `VOICE` still selects the same Program; the Program's sample pointer is rebuilt.
++ **An instrument edit belongs in the SF2.** Changing a WAV does not change key ranges, ADSR, pan, or key splits.
++ **A PSG edit belongs in `psg.json`.** SF2 cannot represent PSG, so do not try to force it into the SoundFont.
++ **`soundmanifest.json` is generated index data.** Do not hand-edit `sHash`, `wavHash`, `soundfont.hash`, `romAddress`, or ids. If you rename a file, use the exporter or update the manifest deliberately and re-export.
++ **`@ wl4-*` metadata is not decorative.** The `.s` importer reads `wl4-bank`, `wl4-player`, `wl4-ms`, `wl4-me`, `wl4-priority`, `wl4-echo`, and `wl4-name` from it.
++ **Deleting is not the same as replacing.** See Part 1 for the fixed tables and the missing garbage collector. Prefer replacing or unreferencing an object over deleting it.
+
+A safe single-change workflow is:
+
+1. Back up the ROM and project folder.
+2. Edit exactly one layer from the table.
+3. Import All and read the changed counts/warnings.
+4. Save.
+5. Test in mGBA/BizHawk.
+6. Export again if you want a clean baseline.
+
+---
+
+Continue with [Part 4: Replacing Song 672 with a MIDI](tutorials.html#sound-manager-4.md), or go back to [Part 1: The ROM, the Banks, and the Vocabulary](tutorials.html#sound-manager-1.md) / [Part 2: Editing Songs, Samples, SF2 and PSG](tutorials.html#sound-manager-2.md).
