@@ -68,20 +68,42 @@ The rows use these statuses:
 <rom directory>/<rom name>_sound/
 ```
 
-It refuses to export while anything is staged, because exporting would overwrite the project files you are editing. The dialog message specifically mentions `.s` imports, but the check also covers staged samples and Programs. Save or cancel first.
+It refuses to export while anything is staged. Save or cancel first.
 
-The export is a full snapshot. It writes:
+The export refreshes:
 
 + all non-empty songs as `.s` and `.mid`;
 + all samples as `.wav`;
 + `soundfont/WL4.sf2`;
 + `psg.json`;
 + `soundmanifest.json`;
-+ `README.txt`.
++ `README.txt`;
++ `songs/MPlayCompat.s`.
+
+### Existing `.s` files are preserved
+
+This is deliberate:
+
+- an existing `songs/<id>_*.s` is **never overwritten** by Export All;
+- the fresh disassembly is written beside it as `songs/<id>_*.s.exported.s`;
+- the old `.s` remains the authoritative project source;
+- `.exported.s` is not listed in the manifest and is ignored by Import All.
+
+If you want the fresh file to become the normal source, delete or rename the old `.s`, then run Export All again. A first export, where the target does not exist, writes the normal filename directly.
+
+The other project files (MIDI, WAV, SF2, PSG, manifest, README) are still regenerated.
+
+### Export Selected
+
+**Export Selected** works for a Song or a Sample only. It needs `soundmanifest.json` so it can merge one entry into the project.
+
+If no manifest exists yet, Export Selected now runs **Export All** first and tells you that the selected item is already included. It no longer fails with "Use Export All first."
 
 ### 1.4 Import All
 
 **Import All** reads the project folder and stages changes. It does not write the ROM. It compares hashes and file contents, then updates the in-memory model.
+
+Import All does not compile. When you press Save, only songs with `changed == true` and `importFromS == true` are passed to the compiler. A full project with hundreds of unchanged sources does not assemble all of them.
 
 The order of precedence matters:
 
@@ -105,7 +127,9 @@ If a sample was changed by both WAV and SF2, WAV wins. That is deliberate: WAV i
 + updates the manifest hashes;
 + reloads the ROM model after the dialog closes.
 
-**Cancel** discards staged edits after confirmation and reloads the model from the ROM. It does not undo a previous Save.
+**Cancel** discards staged edits after confirmation and reloads the model from the ROM. It also discards Sample loop/pitch/loop-start edits and Program key/pan/ADSR edits. It does not undo a previous Save.
+
+Only Save writes the ROM. Export All, Export Selected, and Import All do not.
 
 ### 1.6 ARM EABI
 
@@ -204,7 +228,7 @@ The `@ wl4-*` comments describe the song:
 @ wl4-echo: 0
 ```
 
-They are useful for humans and for tools. The actual save is driven by the model and the assembly output. If you change `@ wl4-bank` but the song header still references another bank, do not expect the metadata comment alone to move the song. For bank changes, understand the song header and the `VOICE` command first.
+They are useful for humans and for tools. The importer parses `@ wl4-bank`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, `@ wl4-echo` and `@ wl4-name`; the exact precedence and JSON behavior are documented in [Part 6 §2](tutorials.html#sound-manager-6.md). In particular, the header's bank word is a placeholder: changing `@ wl4-bank` is enough for the bank pointer, but priority/echo must also be changed in the header bytes. `@ wl4-song` is informational only; the manifest `id`/`sFile` selects the target slot.
 
 ### 2.5 Voice selection inside a song
 

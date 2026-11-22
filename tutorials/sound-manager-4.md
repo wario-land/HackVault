@@ -8,8 +8,7 @@ The target is the first door of **Entry Passage / Hall of Hieroglyph**. Its BGM 
 
 The important discovery is:
 
-> The current Sound Manager cannot import a MIDI directly.  
-> It imports its own MPlay `.s` format. A MIDI must first be converted to M4A track data with `mid2agb` (or Sappy), then adapted to the Sound Manager `.s` layout.
+> The current Sound Manager cannot import a MIDI directly. It imports its own MPlay `.s` format. A MIDI must first be converted to M4A track data with `mid2agb` (or Sappy), then adapted to the Sound Manager `.s` layout.
 
 This chapter shows the path that actually worked, including the parts that are easy to get wrong.
 
@@ -26,7 +25,7 @@ This chapter shows the path that actually worked, including the parts that are e
 | mGBA or BizHawk | final in-game listen (human step) |
 | Polyphone | optional; only if you want to remap instruments |
 
-No source MIDI, generated `.s`, or intermediate mapping file is shipped with this walkthrough. The steps below describe exactly what to change locally. `MPlayDef.s` is also not included; use a local copy when adapting the `mid2agb` output.
+No source MIDI, generated `.s`, or intermediate mapping file is shipped with this walkthrough. The steps below describe exactly what to change locally. WL4Editor ships `MPlayCompat.s`; a third-party `MPlayDef.s` include is also accepted by the compiler and is not required in the repository.
 
 The important path is **not**:
 
@@ -66,9 +65,9 @@ The MIDI's instruments are General MIDI. WL4 bank 3 is not a General MIDI bank, 
 | 33 | acoustic bass | 2 `InstrumentBassEle01C3` |
 | 82 | lead 2 sawtooth | 79 `InstrumentSynthSquare1C4` |
 | 35 | fretless bass | 36 `InstrumentBassEle05C3` |
-| 40 (channel 9) | drums | 123 `DrumKit123` |
+| 40 (channel 9) | drums | 127 `DrumKit127` |
 
-The mapping is approximate but ensures every track selects a real, used Program.
+The mapping is approximate but ensures every track selects a real, used Program. In bank 3, Program 123 is a voice/effect kit (Wario voice phrases), not a general drum kit; Program 127 is the better drum choice and contains the bass-drum/snare/handclap samples used by this MIDI's drum notes.
 
 The complete MIDI-to-M4A track map is:
 
@@ -112,7 +111,7 @@ mid2agb.exe sample.mid sample_F.s -F
 
 The output has:
 
-- `.include "MPlayDef.s"`;
+- `.include "MPlayDef.s"` (the WL4Editor compiler also accepts `.include "MPlayCompat.s"`);
 - `.equ` song metadata;
 - 6 track labels;
 - a song header at the **end** of the file;
@@ -154,7 +153,7 @@ Keep the original file. We will replace it with the adapted MIDI source.
 
 A raw `mid2agb` file cannot be dropped into the Sound Manager yet. The differences are:
 
-1. `.include "MPlayDef.s"` must be resolved;
+1. `.include "MPlayDef.s"` / `MPlayCompat.s` must be resolvable;
 2. `.section .rodata` is not included by the current `objcopy -j .text` step;
 3. the song header is at the end, but the Sound Manager expects the header at offset 0;
 4. labels/pointers must become GBA pointers;
@@ -164,8 +163,7 @@ The practical adapter does this:
 
 ```text
 [mid2agb .s]
-  -> remove .include "MPlayDef.s"
-  -> prepend the .equ definitions from MPlayDef.s
+  -> keep or add .include "MPlayCompat.s"
   -> define voicegroup000 = 0
   -> replace .section .rodata with .section .text
   -> move the sample_F: header block to the start of .text
@@ -176,15 +174,15 @@ The practical adapter does this:
 Make the adaptation by hand in a plain text editor:
 
 1. Open the generated `sample_F.s`.
-2. Remove the `.include "MPlayDef.s"` line.
-3. Paste the `.equ` definitions from your local `MPlayDef.s` at the top, and define `voicegroup000` as `0`.
+2. Keep `.include "MPlayDef.s"`, or replace it with `.include "MPlayCompat.s"`. The WL4Editor compiler resolves either include.
+3. Define `voicegroup000` as `0`.
 4. Change `.section .rodata` to `.section .text`.
 5. Move the `sample_F:` header block from the end of the file to the beginning of `.text`, before the first track label.
 6. Add the `@ wl4-song`, `@ wl4-name`, `@ wl4-bank`, `@ wl4-player`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, and `@ wl4-echo` comments at the top. Do not hand-write a bank pointer into the header; the Sound Manager fills the placeholder.
 7. Change the `VOICE` values as listed in the mapping table above.
 8. Save the result as `songs/0672_MusicBgmN00Tutorial.s`.
 
-The `@ wl4-*` comments are read by the importer; they are not decorative. `MPlayDef.s` is a local dependency and must not be committed to HackVault or WL4Editor.
+The `@ wl4-*` comments are read by the importer; they are not decorative. `MPlayCompat.s` is the clean-room include shipped with the project; do not commit a local Nintendo `MPlayDef.s` copy.
 
 The header block must start with:
 
@@ -287,7 +285,7 @@ This is a functional test, not a finished arrangement.
 - The GM → bank-3 mapping above is approximate; the instruments are in the right families, not note-for-note identical to the source MIDI.
 - `-F` loops the track, but there is no musical loop-point editor in this workflow.
 - The adapter is a developer step; Sound Manager has no `Import MIDI` button.
-- `mid2agb` emits its own `MPlayDef.s` macros; do not commit that Nintendo file to the HackVault or WL4Editor repository.
+- `mid2agb` emits its own `MPlayDef.s` macros. WL4Editor's compiler can replace that include with `MPlayCompat.s`; do not commit a Nintendo `MPlayDef.s` copy to HackVault or WL4Editor.
 - The first save after a new sample rewrites all sample chunks; this test only changes a song, so that does not happen here.
 
 Further refinement would audition `WL4.sf2` in Polyphone and adjust the `VOICE` values or layer additional bank-3 Programs. The table above is a starting point, not a general GM mapping.
@@ -325,7 +323,7 @@ That is a real feature, not a small UI tweak. For now, the external bridge above
 - [ ] Export All; keep the original 672 `.s`.
 - [ ] Build `mid2agb`.
 - [ ] `mid2agb input.mid output.s -F`.
-- [ ] Adapt the `.s`: MPlayDef, `.text`, header first, metadata.
+- [ ] Adapt the `.s`: MPlayCompat/MPlayDef include, `.text`, header first, metadata.
 - [ ] Replace `songs/0672_*.s`.
 - [ ] Import All; check `Changed`.
 - [ ] Configure ARM EABI in Patch Manager.
@@ -335,4 +333,4 @@ That is a real feature, not a small UI tweak. For now, the external bridge above
 
 ---
 
-Back to [Part 3](tutorials.html#sound-manager-3.md) or [Part 1](tutorials.html#sound-manager-1.md).
+Continue with [Part 5: Safe Re-export, Selected Actions, and MIDI to `.s`](tutorials.html#sound-manager-5.md) or go back to [Part 3](tutorials.html#sound-manager-3.md).

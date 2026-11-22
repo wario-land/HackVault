@@ -2,7 +2,7 @@
 
 ---
 
-This is the first of four chapters about the **Sound Manager** in WL4Editor. If you want a concrete, screenshot-backed replacement walkthrough first, see [Part 4](tutorials.html#sound-manager-4.md).
+This is the first of seven chapters about the **Sound Manager** in WL4Editor. If you want a concrete, screenshot-backed replacement walkthrough first, see [Part 4](tutorials.html#sound-manager-4.md).
 
 It is written for someone who wants to change Wario Land 4's music or sound effects, but does not already know the GBA sound format. You do **not** need to know ARM assembly to use the basic workflow. You do need to understand a few objects in the ROM, because almost every mistake in sound editing is really a mistake about one of these objects:
 
@@ -394,9 +394,24 @@ The `.s` file contains:
 
 The labels are not decoration. `GOTO`, `PATT`, and `REPT` refer to addresses inside the stream. The exporter turns those addresses into labels, and the assembler resolves them again. If you hand-edit a label or delete a line, you can change the meaning of a jump.
 
+Current exports also start with:
+
+```asm
+.include "MPlayCompat.s"
+```
+
+and use readable command rows such as:
+
+```asm
+.byte VOICE, 0   @ raw: 0XBD, 0X00
+.byte W03       @ raw: 0X83
+```
+
+`MPlayCompat.s` is a clean-room constants file copied next to the songs. A raw fallback row is used for unknown commands and omitted/running-status byte runs; it is still exact input to the assembler.
+
 The bank pointer is deliberately a placeholder. WL4Editor fills it from the model, because the bank may be rebuilt as a `SoundBankChunk` and therefore move.
 
-The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label/metadata convention before the Sound Manager can assemble it.
+The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label/metadata convention before the Sound Manager can assemble it. The standalone compiler accepts `.include "MPlayDef.s"` or `.include "MPlayCompat.s"`, but it does not move a header that is at the end of the file.
 
 ---
 

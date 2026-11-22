@@ -411,11 +411,15 @@ These are real limits of the current implementation, not things you can fix by r
 + PSG is edited as raw bytes, not synthesized from scratch;
 + ADSR conversion is approximate;
 + changing an SF2 sample rate does not automatically change the GBA pitch;
-+ `.mid` is export-only;
++ `.mid` is export-only; there is no built-in MIDI import;
++ a raw `mid2agb` source with its header at the end is not automatically reordered; move the header to offset 0 first;
++ running-status/omitted command bytes and unknown commands remain raw `.byte` fallback in the exported `.s`;
++ `PATT`/`REPT` are never generated automatically, but explicit ones are preserved and compiled;
 + SF2 cannot represent PSG;
 + SFZ is not implemented;
 + banks unused by non-empty songs are not rewritten;
-+ the first save after adding a sample rewrites all sample chunks to establish stable ids.
++ the first save after adding a sample rewrites all sample chunks to establish stable ids;
++ an existing `.s` is preserved by Export All; fresh output is written as `.exported.s`.
 
 Knowing these limits is part of using the tool well. Most "bugs" reported by new users are one of these boundaries, not corruption.
 
@@ -433,7 +437,7 @@ For every serious edit:
 6. Read the counts and warnings.
 7. Save.
 8. Listen.
-9. Export again if you need fresh files.
+9. Export again if you need fresh files; compare any `.exported.s` with the source you preserved instead of assuming it was overwritten.
 10. Keep the backup until the hack is finished.
 
 That is slower than editing everything at once, but it makes every failure explainable.
@@ -479,4 +483,4 @@ A safe single-change workflow is:
 
 ---
 
-Continue with [Part 4: Replacing Song 672 with a MIDI](tutorials.html#sound-manager-4.md), or go back to [Part 1: The ROM, the Banks, and the Vocabulary](tutorials.html#sound-manager-1.md) / [Part 2: Editing Songs, Samples, SF2 and PSG](tutorials.html#sound-manager-2.md).
+Continue with [Part 4: Replacing Song 672 with a MIDI](tutorials.html#sound-manager-4.md), then [Part 5: Safe Re-export, Selected Actions, and MIDI to `.s`](tutorials.html#sound-manager-5.md), or go back to [Part 1](tutorials.html#sound-manager-1.md) / [Part 2](tutorials.html#sound-manager-2.md).
