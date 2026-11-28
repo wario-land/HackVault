@@ -30,7 +30,7 @@ You do not need every item for every task, but this is the full toolchain used b
 | **A MIDI notation editor** (for example MuseScore, if it supports the workflow you need) | inspect a `.mid`, check notes and rough playback | optional |
 | **An SF2 editor** (for example Polyphone) | inspect/edit the exported SoundFont (samples, instruments, presets) | optional |
 | **A GBA emulator** | test the edited ROM and its audio | strongly recommended |
-| **Plain text editor** | edit `.s` and `psg.json` without changing line endings | yes for manual edits |
+| **Plain text editor** | edit `.s` and `overrides/psg.json` without changing line endings | yes for manual edits |
 
 Tool names in this tutorial are examples, not hard dependencies. Use the MIDI compiler, SF2 editor, MIDI editor, emulator, and `arm-none-eabi` toolchain that are already configured on your machine. In particular, the Sound Manager only needs an `arm-none-eabi` assembler/linker/objcopy path; it does not require one specific vendor bundle.
 
@@ -144,8 +144,8 @@ Read this once now, then come back when a later section uses a term you have for
 | **`.mid` file** | A lossy MIDI preview/notation export. It is not the source of truth and is not imported. |
 | **`.wav` file** | An editable PCM view of one sample. Import converts it back to GBA 8-bit PCM. |
 | **`.sf2` file** | A SoundFont 2 bank used with Polyphone, MuseScore, DAWs, and other samplers. It is a preview/editing representation, not a byte-exact copy of the GBA engine. |
-| **`psg.json`** | A sidecar containing raw 12-byte PSG Program/sub-voice records, because SF2 cannot represent PSG. |
-| **`soundmanifest.json`** | The project index: names, IDs, ROM offsets, hashes, file paths, and SF2/PSG hashes. |
+| **`base/psg.json`** | A sidecar containing raw 12-byte PSG Program/sub-voice records, because SF2 cannot represent PSG. |
+| **`base/soundmanifest.json`** | The project index: names, IDs, ROM offsets, hashes, file paths, and SF2/PSG hashes. |
 | **RATS** | The chunk container used by WL4Editor for custom saved data. |
 | **`W4BK`** | The eight-byte trailer that tells the parser which bank id a `SoundBankChunk` represents. |
 | **`W4S2`** | The trailer that stores a sample's stable id and name in a `SoundSampleChunk`. |
@@ -362,7 +362,7 @@ An exported song looks like this (abridged):
 
 ```asm
 @ WL4Editor MPlay source
-@ Song metadata lives in soundmanifest.json and the Sound Manager.
+@ Song metadata lives in the project manifest and the Sound Manager.
 .include "MPlayCompat.s"
 
 .text
@@ -380,23 +380,33 @@ Song0001_Track00:
 .byte N01, 0X3C, 0X64
 ```
 
+Generated vanilla sources also contain bar comments such as:
+
+```asm
+@ bar 1 (4/4)
+.byte ...
+```
+
+These comments are descriptive and do not change the bytes.
+
 The `.s` file contains:
 
 + the song header;
 + one label per track;
 + symbolic command rows for known MPlay commands;
-+ raw `.byte` fallback for unknown commands and omitted/running-status runs;
++ decoded running-status notes/commands, with the omitted-command form described in the comment;
++ raw `.byte` fallback only for genuinely unknown or ambiguous bytes;
 + the track bytes and their source comments.
 
-Name, id, bank, `ms` and `me` are not in the `.s`; they live in `soundmanifest.json` and the Sound Manager. The header owns track count, priority and echo.
+Name, id, bank, `ms` and `me` are not in the `.s`; they live in `base/soundmanifest.json` and the Sound Manager. The header owns track count, priority and echo.
 
 The labels are not decoration. `GOTO`, `PATT`, and `REPT` refer to addresses inside the stream. The exporter turns those addresses into labels, and the assembler resolves them again. If you hand-edit a label or delete a line, you can change the meaning of a jump.
 
-`MPlayCompat.s` is a clean-room constants file copied next to the songs. A raw fallback row is used for unknown commands and omitted/running-status byte runs; it is still exact input to the assembler.
+`MPlayCompat.s` is a clean-room constants file copied next to the songs. Running-status notes/commands are decoded into explicit rows with an `opcode omitted` comment; only genuinely unknown or ambiguous bytes remain raw fallback.
 
 The bank pointer is deliberately a placeholder. WL4Editor fills it from the model, because the bank may be rebuilt as a `SoundBankChunk` and therefore move.
 
-The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label layout before the Sound Manager can assemble it. The standalone compiler accepts `.include "MPlayDef.s"` or `.include "MPlayCompat.s"`, but it does not move a header that is at the end of the file.
+The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label layout before the Sound Manager can assemble it. The standalone compiler accepts `.include "MPlayDef.s"` or `.include "MPlayCompat.s"`, and it normalizes a structurally valid header at the end to the start of `.text`.
 
 ---
 
@@ -448,7 +458,7 @@ Current behavior:
 + format 0 MIDI;
 + waits, notes, tempo, program, and some controllers;
 + ignores `GOTO` entirely and keeps scanning the remaining byte stream;
-+ skips `PATT`, `REPT`, `MEMACC`, and running-status-only details;
++ decodes `PATT`, `REPT`, `MEMACC`, running-status and other MPlay commands into the source while preserving unknown bytes;
 + does not represent PSG, key-split/drum graphs, or GBA ADSR;
 + is not imported by the Sound Manager.
 
@@ -467,7 +477,7 @@ A practical workflow is:
 
 1. Export the project.
 2. Open the exported `.mid` in MuseScore.
-3. Load `soundfont/WL4.sf2` in MuseScore's synthesizer.
+3. Load `base/soundfont/WL4.sf2` in MuseScore's synthesizer.
 4. Use the MIDI as a visual/notation reference.
 5. Make musical decisions.
 6. Edit the `.s` file for the actual game data.
@@ -506,37 +516,54 @@ WL4 also has its own fixed tables and pointers. That is why WL4Editor writes nat
 
 ## 7. The sound project folder
 
-`Export All` writes a folder next to the ROM:
+`Export All` writes a project next to the ROM:
 
 ```text
 <rom directory>/<rom name>_sound/
-    soundmanifest.json
-    README.txt
-    psg.json
-    songs/
-        0001.s
-        0001.mid
-        ...
-    samples/
-        0000_InstrumentUkuleleG2.wav
-        ...
-    soundfont/
-        WL4.sf2
+    base/
+        soundmanifest.json
+        songs/
+            0001.s
+            0001.mid
+            MPlayCompat.s
+        samples/
+            0000_InstrumentUkuleleG2.wav
+            ...
+        soundfont/
+            WL4.sf2
+        psg.json
+        README.txt
+    overrides/
+        overrides.json
+        songs/
+        samples/
+        soundfont/
+        psg.json
 ```
 
 What each part is for:
 
 | Path | Role |
 |---|---|
-| `songs/*.s` | Authoritative song source. Edit this for actual game changes. |
-| `songs/*.mid` | Lossy preview/notation. Never treated as the source. |
-| `samples/*.wav` | Editable PCM view. Import replaces the PCM; the loop/sample parameters need care. |
-| `soundfont/WL4.sf2` | Editable instrument/sample representation for Polyphone and MuseScore. |
-| `psg.json` | Raw PSG records, because SF2 omits PSG. |
-| `soundmanifest.json` | IDs, names, bank, `ms`/`me`, addresses, hashes and file mappings. Do not hand-edit casually. |
-| `README.txt` | A short reminder of the folder layout. |
+| `base/` | Generated vanilla baseline. Export All rebuilds it. |
+| `base/songs/*.s` | Generated MPlay source for the vanilla song data. Copy the ones you want to change into `overrides/songs/`. |
+| `base/songs/*.mid` | Lossy notation preview. Never treated as an import source. |
+| `base/samples/*.wav` | Generated PCM view of the vanilla samples. |
+| `base/soundfont/WL4.sf2` | Generated SoundFont representation of the sampled banks. |
+| `base/psg.json` | Generated raw PSG records. User replacements go in `overrides/psg.json`. |
+| `base/soundmanifest.json` | Generated index: IDs, names, bank, `ms`/`me`, addresses, hashes and file mappings. |
+| `overrides/` | User-owned replacement files. Export All never deletes or overwrites them. |
+| `overrides/overrides.json` | Index of active overrides and their hashes. |
 
-The manifest is the project index. It stores the display names, bank id, `ms`/`me`, file paths and hashes. The importer uses its `id`/`sFile` mapping and hashes to decide what changed. Do not rename a file without updating its `sFile` path.
+The project has two layers:
+
+```text
+overrides/ > base/ > ROM
+```
+
+If an override file exists, Import All uses it. Otherwise the generated base file is used.
+
+The manifest is the generated project index. It stores display names, bank id, `ms`/`me`, file paths and hashes. The importer uses its `id`/`sFile` mapping, the override index, and hashes to decide what changed.
 
 ---
 
@@ -548,12 +575,14 @@ You do not need to edit anything yet. The goal of this first pass is to see the 
 2. Open the **Sound Manager**.
 3. Look at the tree. Songs are a flat list sorted by song id; banks, programs under each bank, samples, and players are below them.
 4. Press **Export All**.
-5. Open the generated `<rom>_sound` folder.
-6. Open one `.s` file in a text editor. Find its `Song...:` label and its `Track...:` labels.
+5. Open the generated `<rom>_sound` folder. It contains `base/` and `overrides/`.
+6. Open one generated `base/songs/*.s` file in a text editor. Find its `Song...:` label, its `Track...:` labels, and the bar comments.
 7. Open the same song's `.mid` in MuseScore. Compare the note layout with the `.s` bytes; notice that the `.s` has byte commands, not notes with a time signature.
-8. Open `soundfont/WL4.sf2` in Polyphone. Look at a few presets and note their names.
-9. Open `psg.json` and find a PSG program. Notice that it has a raw 12-byte hex string, not a WAV.
+8. Open `base/soundfont/WL4.sf2` in Polyphone. Look at a few presets and note their names.
+9. Open `base/psg.json` and find a PSG program. Notice that it has a raw 12-byte hex string, not a WAV.
 10. Close everything without saving.
+
+`base/` is the generated vanilla baseline and can be rebuilt at any time. `overrides/` is where your replacement files belong. Export All does not delete user overrides.
 
 At this point you have a complete, reversible snapshot. Keep it. Before any serious edit, make a second copy of the ROM and of the project folder.
 
@@ -594,7 +623,7 @@ Part 2 is the editing chapter:
 + how to use MuseScore and the SF2 for musical work;
 + how to replace samples in Audacity;
 + how to edit presets, key splits, drums, and ADSR in Polyphone;
-+ how to edit PSG records in `psg.json`.
++ how to edit PSG records in `overrides/psg.json`.
 
 Part 3 is the import/save and recipe chapter:
 

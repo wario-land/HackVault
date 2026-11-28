@@ -14,7 +14,8 @@ It is a **source-level front end**, not a general GAS replacement. It does not o
 - Checks a declared `NumTrks` is in 1..16.
 - Compiles with ARM EABI.
 - Rejects output larger than 64 KB.
-- Uses a song source with no project metadata comments; project metadata lives in `soundmanifest.json` and the Sound Manager.
+- Uses a song source with no project metadata comments; project metadata lives in the project manifest and the Sound Manager.
+- Generated vanilla sources may contain `@ bar` comments; they are ignored by the compiler.
 
 It does **not**:
 
@@ -67,7 +68,7 @@ The source must be a complete song:
 
 The Sound Manager's exports already follow this layout.
 
-A raw `mid2agb` output with `.section .rodata` and the header at the end must be adapted first. That adaptation is not automatic.
+A raw `mid2agb` output with `.section .rodata` and the header at the end is normalized when the header block is structurally valid. The normalizer moves only the header block; it does not rewrite track bytes.
 
 ---
 
@@ -108,14 +109,16 @@ Known commands use readable forms:
 .byte W03                    @ raw: 0X83
 ```
 
-Unknown commands and omitted/running-status arguments remain raw:
+Running-status notes and commands are decoded into explicit rows with an omitted-command comment:
 
 ```asm
-.byte 0X37, 0X34, 0X87
-    @ raw fallback (unknown command or omitted/running-status form)
+.byte N01, 0X37, 0X34
+    @ running status: opcode omitted; raw args: 0X37, 0X34
 ```
 
-`MPlayCompat.s` is copied to `songs/MPlayCompat.s` in the exported project, so a GBA developer can assemble the same sources outside WL4Editor.
+Only genuinely unknown or ambiguous bytes remain raw fallback.
+
+`MPlayCompat.s` is copied to `base/songs/MPlayCompat.s` in the exported project, so a GBA developer can assemble the same sources outside WL4Editor.
 
 ---
 
@@ -223,9 +226,8 @@ The compiler does not decide whether they are smaller or safer than an expanded 
 
 ## 11. Limits
 
-- Header must be at the start of `.text`.
-- `.section .rodata` is not normalized.
-- A raw `mid2agb` file with the header at the end must be adapted.
+- Header detection is structural; ambiguous or numeric-pointer layouts are rejected.
+- A valid header at the end or in `.section .rodata` is moved to the start of `.text`.
 - The compiler does not read song project metadata; name, bank, `ms` and `me` are not in the `.s`.
 - No Nintendo `MPlayDef.s` is distributed with WL4Editor.
 - The compiler does not accept every arbitrary GAS macro or expression; it is a controlled subset for MPlay song sources.

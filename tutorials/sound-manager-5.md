@@ -11,7 +11,7 @@ This chapter covers the workflows added after the first four parts:
 
 The short version:
 
-> `.s` is the authoritative source. A full export must never silently overwrite a source you edited. MIDI still needs an external MIDI-to-M4A step; there is no built-in MIDI importer yet.
+> `overrides/` is the authoritative user layer; `base/` is a generated vanilla baseline. A full export rebuilds base and never overwrites overrides. MIDI still needs an external MIDI-to-M4A step; there is no built-in MIDI importer yet.
 
 ---
 
@@ -27,69 +27,80 @@ Export writes a symbolic `.s`:
 .byte W03       @ raw: 0X83
 ```
 
-`MPlayCompat.s` is copied to `songs/MPlayCompat.s`; it is WL4Editor's clean-room constants file, not Nintendo's `MPlayDef.s`. The compiler resolves either include name.
+`MPlayCompat.s` is copied to `base/songs/MPlayCompat.s`; it is WL4Editor's clean-room constants file, not Nintendo's `MPlayDef.s`. The compiler resolves either include name.
 
-Unknown commands and omitted/running-status argument runs remain raw `.byte` rows with a comment such as:
+Running-status notes/commands are decoded into explicit rows with a comment such as:
 
 ```asm
-@ raw fallback (unknown command or omitted/running-status form)
+.byte N01, 0X37, 0X34   @ running status: opcode omitted; raw args: 0X37, 0X34
 ```
+
+Only genuinely unknown or ambiguous bytes use a raw fallback row.
 
 That keeps the source reconstructible even where the disassembler is not fully semantic. `PATT`, `PEND`, `REPT` and `MEMACC` are preserved when written explicitly; the exporter never invents them. For the full instruction table, note-duration gaps and aliases, see [Part 7](tutorials.html#sound-manager-7.md).
 
-## 2. Full export preserves your `.s`
+## 2. Export All rebuilds Base and preserves Overrides
 
-This is the most important safety rule.
-
-When **Export All** runs and the target already contains:
+The generated baseline lives under `base/`. Export All can delete and rebuild it:
 
 ```text
-songs/0001.s
+base/
+  soundmanifest.json
+  songs/
+  samples/
+  soundfont/WL4.sf2
+  psg.json
 ```
 
-WL4Editor does **not** overwrite that file. It writes the fresh disassembly as:
+The user layer lives under `overrides/`:
 
 ```text
-songs/0001.s.exported.s
+overrides/
+  overrides.json
+  songs/<id>.s
+  samples/<id>.wav
+  soundfont/WL4.sf2
+  psg.json
 ```
 
-The existing `.s` remains the project's authoritative source. This protects:
+Rules:
 
-- hand-edited `.s` files;
-- MIDI-converted `.s` files;
-- files copied from another project;
-- changes you made but have not imported yet.
+- `base/` is disposable; Export All rebuilds it.
+- `overrides/` is never deleted or overwritten by Export All.
+- Effective source is `overrides/` first, then `base/`.
+- Existing overrides are preserved even if the ROM changes.
+- If the opened ROM contains modified songs/samples without source files, Export All compares them with the hardcoded vanilla baseline and writes differences into `overrides/`.
 
-### What to do with `.exported.s`
+There is no `.exported.s` file.
 
-- If your `.s` is still good, ignore `.exported.s`.
-- If you want the fresh disassembly, compare the two files and copy only the regions you need.
-- If you intentionally want to discard your edits, delete or rename the old `.s`, then run Export All again. With no target `.s`, the generated file is moved into the normal name.
-- `.exported.s` is not listed in `soundmanifest.json`; Import All ignores it.
+### Creating an override
+
+Copy the generated `base/songs/<id>.s` to `overrides/songs/<id>.s`, then edit the override. For a sample, put the replacement WAV at `overrides/samples/<id>.wav`. SF2 and PSG are whole-file overrides.
+
+For a quick experiment, `base/` itself is editable, but the next Export All replaces it. Use `overrides/` for work you want to keep.
+
+### Vanilla bar comments
+
+Generated vanilla `.s` files include bar comments from the hardcoded vanilla table, for example:
+
+```asm
+@ bar 1 (4/4)
+.byte ...
+@ bar 2 (3/4)
+.byte ...
+```
+
+These are comments, not labels. They describe the vanilla bar layout and do not change the assembled bytes. They are only emitted for `Vanilla` songs; override sources and user MIDI conversions do not get automatic bar comments.
 
 ### First export
 
-If the target `.s` does not exist, the fresh file is moved into the normal name and the manifest records its hash. That is the normal first-export case.
-
-### What still gets regenerated
-
-The export still refreshes:
-
-- `soundmanifest.json`;
-- `.mid` files;
-- `samples/*.wav`;
-- `soundfont/WL4.sf2`;
-- `psg.json`;
-- `README.txt`;
-- `songs/MPlayCompat.s`.
-
-Only existing `.s` files are protected.
+The first Export All creates the complete base tree and an empty override index. Later exports rebuild base and keep overrides.
 
 ---
 
 ## 3. Export Selected without a prior full export
 
-**Export Selected** needs a manifest to merge one entry into. If there is no `soundmanifest.json`, it runs **Export All** first, with a confirmation message. The selected item is included in that full export, so the selected action is complete.
+**Export Selected** needs a manifest to merge one entry into. If there is no `base/soundmanifest.json`, it runs **Export All** first, with a confirmation message. The selected item is included in that full export, so the selected action is complete.
 
 Workflow:
 
@@ -143,7 +154,7 @@ MuseScore / DAW
   -> mid2agb / midi2agb
   -> M4A .s
   -> adapt to WL4Editor .s
-  -> place in <rom>_sound/songs/
+  -> place in <rom>_sound/overrides/songs/
   -> Sound Manager -> Import All
   -> Save
 ```
@@ -161,33 +172,47 @@ The output normally has:
 
 ### 5.2 Make it a WL4Editor source
 
-1. Change `.section .rodata` to `.section .text`.
-2. Move the song header to the start of `.text`.
+1. Keep the track data in `.text`; keep `.rodata` if the source uses it for the header.
+2. Leave a structurally valid header anywhere; the compiler normalizes it to the start of `.text`.
 3. Keep `.include "MPlayDef.s"` or replace it with `.include "MPlayCompat.s"`. The WL4Editor compiler resolves either one.
 4. Keep the bank pointer word as zero; the Sound Manager fills it.
 5. Do not add `@ wl4-*` metadata. Set name, bank, `ms` and `me` in the Sound Manager after Import All.
 6. Check that `NumTrks` is 1..16.
 7. Map General MIDI Programs to real WL4 bank Programs; do not copy a GM program number blindly into `VOICE`.
-8. Save it as `songs/<id>.s`; the manifest `sFile` path selects that source.
+8. Save it as `overrides/songs/<id>.s`. The override wins over the generated base source.
 
-The exported `songs/MPlayCompat.s` is available for standalone EABI assembly.
+The exported `base/songs/MPlayCompat.s` is available for standalone EABI assembly.
 
-### 5.3 Header-at-end is not automatically reordered
+### 5.3 Header normalization
 
-WL4Editor expects the song header at offset 0 of the chunk. The current compiler does not move a header from the end of a raw `mid2agb` output.
+WL4Editor expects the song header at offset 0 of the chunk. The compiler recognizes a structurally valid header block, including one placed at the end or in `.section .rodata`, and moves it to the start of `.text` before assembly.
 
-The reason is not just running-status decoding. Moving the header changes the layout of every track; all `GOTO`, `PATT` and `REPT` pointers must be recomputed against the new offsets. A byte-level copy without a complete label/control-flow model can produce a file that assembles but plays incorrectly.
+Header detection is strict: it validates the four header bytes, the bank-word form, and the track-pointer labels. If there are multiple candidates, no candidate, numeric track pointers, or an out-of-range track count, compilation fails instead of guessing.
 
-For vanilla projects this is not a problem: Export All always writes the header first. For an external `.s`, move the header manually as described above.
+For vanilla projects Export All already writes the header first. For an external `.s`, keep the header structurally valid and let the compiler normalize it.
 
 ### 5.4 Safety rules
 
-- Keep the original `.s`; Export All will preserve it.
+- Keep the generated base source as a reference; Export All preserves user overrides.
 - Keep a clean ROM and a copy of the project folder.
 - Import All and read the changed counts before Save.
 - Test one song first.
 - Do not use a `.mid` as an import source; it is export-only.
 - Do not assume all GM instruments exist in the WL4 bank.
+
+### 5.5 Restoring a vanilla song
+
+If a song is a custom chunk and no override exists, Import All stages a vanilla restore.
+
+1. Make sure `overrides/songs/<id>.s` does not exist.
+2. Press **Import All**.
+3. The tree shows `Restore` and the Song panel shows `Restore vanilla (staged)`.
+4. The ROM address and track addresses come from the hardcoded vanilla base manifest.
+5. Press **Save**.
+
+Import All only stages. Save invalidates the current custom song chunk and writes the original Song Table entry. This path does not compile and does not require ARM EABI.
+
+The restore is valid for case A only: the original vanilla bytes must still exist in the ROM. A song whose original bytes were overwritten in place cannot be restored from the entry pointer.
 
 ---
 
@@ -207,11 +232,12 @@ Export Selected and Export All do not write the ROM. Only Save does.
 ## 7. Current limits
 
 - No built-in MIDI import.
-- No automatic header-at-end normalization.
+- Header normalization is structural and refuses ambiguous layouts.
 - No automatic `PATT`/`REPT` generation.
-- Running-status argument runs remain raw fallback.
+- Running-status notes/commands are decoded; only unknown or ambiguous bytes remain raw fallback.
 - Only Song and Sample have selected export/import.
-- The first export of a project creates `.s` files; subsequent full exports preserve them and write `.exported.s`.
+- Sample entry restoration is not implemented; samples use base/override files.
+- Export All rebuilds `base/` and never overwrites `overrides/`.
 - A full export still regenerates samples, SF2, PSG, MIDI and manifest files.
 - Song changes are compiled only on Save, and only for changed songs.
 
@@ -223,16 +249,15 @@ For a hand-edited or MIDI-converted song:
 
 - [ ] Copy the ROM and project folder.
 - [ ] Export All once.
-- [ ] Keep the original `<id>_*.s`.
+- [ ] Keep the generated `base/songs/<id>.s` as a reference.
 - [ ] Convert MIDI to `.s` with `mid2agb`/`midi2agb`.
-- [ ] Move header first; use `.text`; keep a valid `MPlayCompat.s` include.
+- [ ] Keep a valid header structure and `.text`; the compiler normalizes a header at the end; keep the `MPlayCompat.s` include.
 - [ ] Set name, bank, `ms` and `me` in the Sound Manager.
 - [ ] Map `VOICE` values to real bank Programs.
-- [ ] Put the file at the manifest `sFile` path, normally `songs/<id>.s`.
+- [ ] Put the file at `overrides/songs/<id>.s`.
 - [ ] Import All; confirm only the intended song is changed.
 - [ ] Save; listen in mGBA/BizHawk.
-- [ ] If a later Export All writes `.exported.s`, compare instead of assuming
-      the old source was overwritten.
+- [ ] Re-export only when you want a fresh base; overrides are not overwritten.
 
 ---
 

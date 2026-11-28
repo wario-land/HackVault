@@ -85,7 +85,7 @@ The complete MIDI-to-M4A track map is:
 
 `mid2agb` drops the empty conductor/empty-channel tracks and keeps these six note-bearing tracks. The M4A header therefore has `NumTrks = 6`.
 
-Polyphone is optional here, but it is the easiest way to inspect the exported bank before choosing replacements. Open `soundfont/WL4.sf2`; the exported file contains 405 samples, 939 instruments, and 939 presets. The preset list is where the `VG003P...` names from bank 3 are found. Sample names in the SoundFont are limited to 20 bytes, so a sample such as `InstrumentUkuleleG2` appears as `S0000 InstrumentUkul`; use the `S0000` id or the full name in the Sound Manager, not the shortened SoundFont string.
+Polyphone is optional here, but it is the easiest way to inspect the exported bank before choosing replacements. Open `base/soundfont/WL4.sf2`; the exported file contains 405 samples, 939 instruments, and 939 presets. The preset list is where the `VG003P...` names from bank 3 are found. Sample names in the SoundFont are limited to 20 bytes, so a sample such as `InstrumentUkuleleG2` appears as `S0000 InstrumentUkul`; use the `S0000` id or the full name in the Sound Manager, not the shortened SoundFont string.
 
 A MIDI notation editor (such as MuseScore, if your version supports the workflow) is useful for checking the notes and hearing a rough version of the exported MIDI. Open the `.mid` file as a score, or use it only as a notation preview; it does not compile into WL4 M4A data. If you want to use `WL4.sf2` as a sound source rather than a score, put it in that editor's SoundFonts folder, restart it, and select the SoundFont in its Mixer.
 
@@ -142,7 +142,7 @@ Press **Export All**. The default folder is next to the ROM:
 The 672 source is:
 
 ```text
-songs/0672.s
+overrides/songs/0672.s
 ```
 
 Keep the original file. We will replace it with the adapted MIDI source.
@@ -154,8 +154,8 @@ Keep the original file. We will replace it with the adapted MIDI source.
 A raw `mid2agb` file cannot be dropped into the Sound Manager yet. The differences are:
 
 1. `.include "MPlayDef.s"` / `MPlayCompat.s` must be resolvable;
-2. `.section .rodata` is not included by the current `objcopy -j .text` step;
-3. the song header is at the end, but the Sound Manager expects the header at offset 0;
+2. the track data and header may be split across `.text` and `.rodata`;
+3. the song header may be at the end; the compiler normalizes a structurally valid header to the start of `.text`;
 4. labels/pointers must become GBA pointers;
 5. the bank pointer is a placeholder filled by the Sound Manager.
 
@@ -165,9 +165,9 @@ The practical adapter does this:
 [mid2agb .s]
   -> keep or add .include "MPlayCompat.s"
   -> define voicegroup000 = 0
-  -> replace .section .rodata with .section .text
-  -> move the sample_F: header block to the start of .text
-  -> save as songs/0672.s
+  -> keep the track data in .text and the header in .rodata if present
+  -> the compiler normalizes a valid header to the start of .text
+  -> save as overrides/songs/0672.s
 ```
 
 Make the adaptation by hand in a plain text editor:
@@ -175,13 +175,15 @@ Make the adaptation by hand in a plain text editor:
 1. Open the generated `sample_F.s`.
 2. Keep `.include "MPlayDef.s"`, or replace it with `.include "MPlayCompat.s"`. The WL4Editor compiler resolves either include.
 3. Define `voicegroup000` as `0`.
-4. Change `.section .rodata` to `.section .text`.
-5. Move the `sample_F:` header block from the end of the file to the beginning of `.text`, before the first track label.
-6. Keep `NumTrks`, priority and echo in the header. Do not add `@ wl4-*` metadata; song name, bank, `ms` and `me` are project fields in the Sound Manager and `soundmanifest.json`.
+4. Keep the track data in `.text`; keep `.section .rodata` for the header if present.
+5. The header may remain at the end; the compiler moves a validated header block to the start of `.text`.
+6. Keep `NumTrks`, priority and echo in the header. Do not add `@ wl4-*` metadata; song name, bank, `ms` and `me` are project fields in the Sound Manager and the project manifest.
 7. Change the `VOICE` values as listed in the mapping table above.
-8. Save the result as `songs/0672.s`.
+8. Save the result as `overrides/songs/0672.s`.
 
-The manifest maps `id` 672 to `songs/0672.s`; the filename itself does not select the slot. `MPlayCompat.s` is the clean-room include shipped with the project.
+The override index maps `id` 672 to `overrides/songs/0672.s`; the filename itself does not select the slot. Export All does not overwrite this override. `MPlayCompat.s` is the clean-room include shipped with the project.
+
+Generated vanilla sources include descriptive `@ bar` comments. A MIDI-converted override does not get automatic bar comments; add them yourself or use the source only for notes.
 
 The header block must start with:
 
@@ -324,8 +326,8 @@ That is a real feature, not a small UI tweak. For now, the external bridge above
 - [ ] Export All; keep the original 672 `.s`.
 - [ ] Build `mid2agb`.
 - [ ] `mid2agb input.mid output.s -F`.
-- [ ] Adapt the `.s`: MPlayCompat/MPlayDef include, `.text`, header first; set name/bank/ms/me in the Sound Manager.
-- [ ] Replace `songs/0672.s`.
+- [ ] Adapt the `.s`: MPlayCompat/MPlayDef include, `.text`; the compiler normalizes a valid header; set name/bank/ms/me in the Sound Manager.
+- [ ] Place the source at `overrides/songs/0672.s`.
 - [ ] Import All; check `Changed`.
 - [ ] Configure ARM EABI in Patch Manager.
 - [ ] Save; reopen; confirm State `Custom` and Tracks 6.

@@ -39,7 +39,7 @@ The tree contains:
 + **Samples**
 + **Players**
 
-The detail panel changes with the selected row. Hover a field label to see a tooltip explaining the value and its data source. Song details show editable name, bank id and track groups `ms`/`me`, plus read-only state, addresses, header echo and track count. The song editor shows **Editable: project source found** or **Editing requires Export All**; the fields are disabled until a project source exists. A name edit updates the in-memory model and the tree, and the manifest name is updated only on Save, not while typing. Priority is not shown as a separate field because tracks can contain multiple `PRIO` commands; it remains in the `.s` header byte. Bank details show the bank id, base, role, and used programs. Program details show the 12 raw bytes, voice type, sample, key, pan, ADSR, and key-table/sub-voice information. Sample details show the header, flag, pitch, loop start, size, hash, and editable loop/pitch/loop-start fields. Player details show the songs associated with that player.
+The detail panel changes with the selected row. Hover a field label to see a tooltip explaining the value and its data source. Song details show editable name, bank id and track groups `ms`/`me`, plus read-only state, addresses, header echo and track count. The song editor shows **Editable: project source found**, **Editing requires Export All**, **Imported source staged**, or **Restore vanilla staged**. The fields remain editable; an edit without a project source shows a warning and reverts. A staged import or restore also updates the right panel after Import All, including the State, ROM address, and track-address table. A name edit updates the in-memory model and the tree, and the manifest name is updated only on Save, not while typing. Imported sources show pending addresses until Save; a vanilla restore shows the original base address and tracks. Priority is not shown as a separate field because tracks can contain multiple `PRIO` commands; it remains in the `.s` header byte. Bank details show the bank id, base, role, and used programs. Program details show the 12 raw bytes, voice type, sample, key, pan, ADSR, and key-table/sub-voice information. Sample details show the header, flag, pitch, loop start, size, hash, and editable loop/pitch/loop-start fields. Player details show the songs associated with that player.
 
 ### 1.1 Search and filters
 
@@ -54,6 +54,7 @@ The rows use these statuses:
 | Status | Meaning |
 |---|---|
 | `Vanilla` | Still pointing at the original ROM data. |
+| `Restore` | A vanilla restoration is staged; Save writes the original Song Table entry. |
 | `Custom` | Already pointing at a WL4Editor chunk. |
 | `Empty` | An empty song slot or unused program. |
 | `Changed` | Staged for the next Save. |
@@ -70,49 +71,71 @@ The rows use these statuses:
 
 It refuses to export while anything is staged. Save or cancel first.
 
-The export refreshes:
+The export rebuilds the generated baseline:
 
-+ all non-empty songs as `songs/<id>.s` and `songs/<id>.mid`;
-+ all samples as `.wav`;
-+ `soundfont/WL4.sf2`;
-+ `psg.json`;
-+ `soundmanifest.json`;
-+ `README.txt`;
-+ `songs/MPlayCompat.s`.
++ `base/songs/<id>.s` and `base/songs/<id>.mid`;
++ `base/samples/*.wav`;
++ `base/soundfont/WL4.sf2`;
++ `base/psg.json`;
++ `base/soundmanifest.json`;
++ `base/README.txt`;
++ `base/songs/MPlayCompat.s`.
 
-### Existing `.s` files are preserved
+### Base versus overrides
 
-This is deliberate:
+`base/` is a generated vanilla baseline. It is disposable and is rebuilt by Export All. Do not use it as the long-term home of your edits.
 
-- an existing `songs/<id>.s` is **never overwritten** by Export All;
-- the fresh disassembly is written beside it as `songs/<id>.s.exported.s`;
-- the old `.s` remains the authoritative project source;
-- `.exported.s` is not listed in the manifest and is ignored by Import All.
+`overrides/` is user-owned. Export All never deletes or overwrites it. The effective source is:
 
-If you want the fresh file to become the normal source, delete or rename the old `.s`, then run Export All again. A first export, where the target does not exist, writes the normal filename directly.
+```text
+overrides/songs/<id>.s    if present
+base/songs/<id>.s         otherwise
+```
 
-The other project files (MIDI, WAV, SF2, PSG, manifest, README) are still regenerated.
+The same rule applies to samples, SF2, and PSG:
+
+```text
+overrides/samples/<id>.wav
+overrides/soundfont/WL4.sf2
+overrides/psg.json
+```
+
+If the opened ROM already contains modified songs or samples without source files, Export All compares them with the hardcoded vanilla baseline and writes the differences into `overrides/`. Existing override files are preserved.
 
 ### Export Selected
 
-**Export Selected** works for a Song or a Sample only. It needs `soundmanifest.json` so it can merge one entry into the project.
+**Export Selected** works for a Song or a Sample only. It updates the generated base entry. It does not overwrite existing overrides.
 
-If no manifest exists yet, Export Selected runs **Export All** first and tells you that the selected item is already included.
+If no base manifest exists yet, Export Selected runs **Export All** first and tells you that the selected item is already included.
 
 ### 1.4 Import All
 
-**Import All** reads the project folder and stages changes. It does not write the ROM. It compares hashes and file contents, then updates the in-memory model.
+**Import All** reads the project folder and stages changes. It does not write the ROM.
 
-Import All does not compile. When you press Save, only songs with `changed == true` and `importFromS == true` are passed to the compiler. A full project with hundreds of unchanged sources does not assemble all of them.
+For songs, Import All chooses the effective source:
 
-The order of precedence matters:
+1. `overrides/songs/<id>.s` if it exists;
+2. otherwise `base/songs/<id>.s`.
 
-1. `.s` changes are staged for song chunks;
-2. WAV changes are staged for sample chunks;
-3. SF2 changes are staged for sample/program/bank changes;
-4. `psg.json` changes are staged for PSG programs/sub-voices.
+It compares hashes, the override index, and project metadata. It stages:
 
-If a sample was changed by both WAV and SF2, WAV wins. That is deliberate: WAV is the direct PCM edit; SF2 is the instrument-level edit.
++ changed override songs;
++ edited base songs;
++ songs whose project metadata changed;
++ a vanilla restore when a custom song has no override and its base is clean;
++ changed sample/WAV, SF2, and PSG data.
+
+Import All does not compile. When you press Save, only staged songs are compiled. A full project with hundreds of unchanged sources does not assemble all of them.
+
+The right-side Song panel is updated after Import All:
+
+- an imported source shows `State: Imported (staged)`, `ROM address: Pending Save`, and `Pending Save` track addresses;
+- a vanilla restore shows `State: Restore vanilla (staged)` with the original Song Table address and track addresses from the base manifest;
+- the tree status becomes `Changed` or `Restore`.
+
+Import All alone does not apply a restore. Press **Save** to invalidate the custom chunk and write the original Song Table entry.
+
+If a sample was changed by both WAV and SF2, WAV wins.
 
 ### 1.5 Save and Cancel
 
@@ -143,15 +166,15 @@ A useful habit is to test one trivial `.s` change first, before spending an hour
 
 ## 2. Editing a song in `.s`
 
-### 2.1 Start from the exported file, not from a blank file
+### 2.1 Start from the base file, then edit an override
 
-The exporter writes the header, labels, metadata, and track bytes in the exact layout the importer expects. Use it as a template.
+The exporter writes the header, labels, metadata, and track bytes in the exact layout the importer expects. Copy `base/songs/<id>.s` to `overrides/songs/<id>.s` and edit the override; Export All can rebuild base at any time.
 
 A typical structure:
 
 ```asm
 @ WL4Editor MPlay source
-@ Song metadata lives in soundmanifest.json and the Sound Manager.
+@ Song metadata lives in the project manifest and the Sound Manager.
 .include "MPlayCompat.s"
 
 .text
@@ -167,6 +190,8 @@ Song0001_Track00:
 .byte 0XBC, 0X00, 0XBB, 0X4B, 0XBD, 0X00, ...
 ```
 
+Generated vanilla sources may also contain bar comments such as `@ bar 1 (4/4)`. They are descriptive comments, not labels, and do not change the assembled bytes. Override sources and MIDI-converted sources do not receive automatic bar comments.
+
 The first four `.byte` values are:
 
 ```text
@@ -175,7 +200,7 @@ track_count, unknown, priority, echo
 
 `priority` and `echo` live only in these header bytes. The Sound Manager shows echo as a read-only value; priority is visible here as a byte/comment because tracks may also contain `PRIO` commands. The next four bytes are the bank pointer placeholder; do not replace it with a GBA pointer.
 
-Name, bank, `ms` and `me` are project metadata: edit them in the Sound Manager. They are stored in `soundmanifest.json`, not in the `.s`.
+Name, bank, `ms` and `me` are project metadata: edit them in the Sound Manager. They are stored in `base/soundmanifest.json`, not in the `.s`.
 
 The `.word` lines are track pointers. They must point at the track labels. If you add or remove a track, you must update the header and the pointer list consistently; for a first edit, keep the same number of tracks.
 
@@ -223,7 +248,7 @@ The `.s` does not contain `@ wl4-*` metadata. The project owns:
 - bank id;
 - `ms` and `me` track groups.
 
-These are in `soundmanifest.json` and are edited in the Sound Manager. The manifest `id` and `sFile` choose the target slot; the filename is only a path (`songs/0001.s`).
+These are in `base/soundmanifest.json` and are edited in the Sound Manager. The manifest `id` and `sFile` choose the target slot; the filename is only a path (`base/songs/0001.s`).
 
 The song header remains in the `.s` and owns track count, priority and echo. Changing `priority`/`echo` means editing the header `.byte`; changing name/bank/`ms`/`me` means editing the Sound Manager fields.
 
@@ -270,7 +295,7 @@ It is not a WL4 track editor. It does not know about MPlay commands, WL4 banks, 
 In MuseScore:
 
 1. open the synthesizer/soundfont settings;
-2. add `soundfont/WL4.sf2`;
+2. add `base/soundfont/WL4.sf2`;
 3. select it as the playback soundfont;
 4. open the exported `.mid`.
 
@@ -348,7 +373,7 @@ If the WAV sample rate differs from the original, the Sound Manager warns. The s
 
 ### 4.3 Replacing a sample with Audacity
 
-1. Open the exported `samples/NNNN_Name.wav`.
+1. Copy the generated `base/samples/NNNN_Name.wav` to `overrides/samples/<id>.wav` and edit the override.
 2. Make a backup copy.
 3. Edit the PCM.
 4. Export as 16-bit mono PCM WAV.
@@ -373,6 +398,8 @@ If both a WAV and the SF2 changed the same sample, WAV wins. This is useful when
 
 ## 5. Editing instruments in Polyphone (SF2)
 
+Use the generated `base/soundfont/WL4.sf2` as a reference. To keep SF2 edits, copy it to `overrides/soundfont/WL4.sf2`; an override replaces the generated SF2 whole.
+
 ### 5.1 What the SF2 is
 
 `WL4.sf2` is a SoundFont 2 representation of the sampled parts of the WL4 banks:
@@ -386,7 +413,7 @@ If both a WAV and the SF2 changed the same sample, WAV wins. This is useful when
 + pan;
 + approximate ADSR.
 
-PSG Programs are not in the SF2. They live in `psg.json`.
+PSG Programs are not in the SF2. They live in the generated `base/psg.json`; copy it to `overrides/psg.json` before editing.
 
 ### 5.2 Naming conventions you must not break
 
@@ -491,13 +518,13 @@ SF2 is a sample-based format. The GBA PSG channels are synthesized by the hardwa
 
 + omits PSG Programs from the SF2;
 + records them as not exported to SF2 in the manifest;
-+ exports their raw records to `psg.json`.
++ exports their raw records to the generated `base/psg.json`; user edits go to `overrides/psg.json`.
 
 If a preset appears to be missing from the SF2, check whether its voice type is PSG before assuming an export bug.
 
 ---
 
-## 6. Editing PSG records in `psg.json`
+## 6. Editing PSG records in `overrides/psg.json`
 
 ### 6.1 Why a separate JSON file
 
@@ -540,7 +567,7 @@ For a square/noise voice, do not assume `4..7` is a sample pointer. For a wave v
 
 To change pan:
 
-1. open `psg.json`;
+1. copy `base/psg.json` to `overrides/psg.json` and open the override;
 2. find the entry by bank/program;
 3. change byte 3 in the hex string;
 4. save the JSON;
@@ -600,6 +627,7 @@ Before Import All:
 + [ ] I exported a clean project.
 + [ ] I backed up the ROM and the project folder.
 + [ ] I know whether I am changing a song, sample, Program, bank, or PSG record.
++ [ ] I copied files I plan to edit into `overrides/` instead of editing `base/` long-term.
 + [ ] I kept `.s` labels and the bank pointer placeholder.
 + [ ] I did not rename `Sxxxx`/`VG...` SF2 entries.
 + [ ] I know WAV wins over SF2 for the same sample.
@@ -608,7 +636,7 @@ Before Import All:
 Before Save:
 
 + [ ] The Changed count is what I expect.
-+ [ ] The detail panel shows the values I intended.
++ [ ] The detail panel shows the values I intended, including Pending Save or Restore vanilla when applicable.
 + [ ] The ARM EABI path is configured if I changed a song.
 + [ ] I am saving the project I think I am saving.
 
