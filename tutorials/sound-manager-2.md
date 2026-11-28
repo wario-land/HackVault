@@ -39,7 +39,7 @@ The tree contains:
 + **Samples**
 + **Players**
 
-The detail panel changes with the selected row. Song details show the bank, player, priority, echo, track count, `ms/me`, addresses, and state. Bank details show the bank id, base, role, and used programs. Program details show the 12 raw bytes, voice type, sample, key, pan, ADSR, and key-table/sub-voice information. Sample details show the header, flag, pitch, loop start, size, hash, and PCM information. Player details show the songs associated with that player.
+The detail panel changes with the selected row. Hover a field label to see a tooltip explaining the value and its data source. Song details show editable name, bank id and track groups `ms`/`me`, plus read-only state, addresses, header echo and track count. The song editor shows **Editable: project source found** or **Editing requires Export All**; the fields are disabled until a project source exists. A name edit updates the in-memory model and the tree, and the manifest name is updated only on Save, not while typing. Priority is not shown as a separate field because tracks can contain multiple `PRIO` commands; it remains in the `.s` header byte. Bank details show the bank id, base, role, and used programs. Program details show the 12 raw bytes, voice type, sample, key, pan, ADSR, and key-table/sub-voice information. Sample details show the header, flag, pitch, loop start, size, hash, and editable loop/pitch/loop-start fields. Player details show the songs associated with that player.
 
 ### 1.1 Search and filters
 
@@ -72,7 +72,7 @@ It refuses to export while anything is staged. Save or cancel first.
 
 The export refreshes:
 
-+ all non-empty songs as `.s` and `.mid`;
++ all non-empty songs as `songs/<id>.s` and `songs/<id>.mid`;
 + all samples as `.wav`;
 + `soundfont/WL4.sf2`;
 + `psg.json`;
@@ -84,8 +84,8 @@ The export refreshes:
 
 This is deliberate:
 
-- an existing `songs/<id>_*.s` is **never overwritten** by Export All;
-- the fresh disassembly is written beside it as `songs/<id>_*.s.exported.s`;
+- an existing `songs/<id>.s` is **never overwritten** by Export All;
+- the fresh disassembly is written beside it as `songs/<id>.s.exported.s`;
 - the old `.s` remains the authoritative project source;
 - `.exported.s` is not listed in the manifest and is ignored by Import All.
 
@@ -97,7 +97,7 @@ The other project files (MIDI, WAV, SF2, PSG, manifest, README) are still regene
 
 **Export Selected** works for a Song or a Sample only. It needs `soundmanifest.json` so it can merge one entry into the project.
 
-If no manifest exists yet, Export Selected now runs **Export All** first and tells you that the selected item is already included. It no longer fails with "Use Export All first."
+If no manifest exists yet, Export Selected runs **Export All** first and tells you that the selected item is already included.
 
 ### 1.4 Import All
 
@@ -151,16 +151,15 @@ A typical structure:
 
 ```asm
 @ WL4Editor MPlay source
-@ wl4-song: 1
-@ wl4-name: SoundWarioWalk
-@ wl4-bank: 1
+@ Song metadata lives in soundmanifest.json and the Sound Manager.
+.include "MPlayCompat.s"
 
 .text
 .align 2
 
 .global Song0001
 Song0001:
-.byte 1, 0, 10, 0
+.byte 1, 0, 10, 0   @ NumTrks, unknown, priority, echo
 .byte 0, 0, 0, 0   @ Bank pointer placeholder
 .word Song0001_Track00
 
@@ -174,7 +173,9 @@ The first four `.byte` values are:
 track_count, unknown, priority, echo
 ```
 
-The next four bytes are the bank pointer placeholder. Do not replace it with a GBA pointer; WL4Editor fills it at save time.
+`priority` and `echo` live only in these header bytes. The Sound Manager shows echo as a read-only value; priority is visible here as a byte/comment because tracks may also contain `PRIO` commands. The next four bytes are the bank pointer placeholder; do not replace it with a GBA pointer.
+
+Name, bank, `ms` and `me` are project metadata: edit them in the Sound Manager. They are stored in `soundmanifest.json`, not in the `.s`.
 
 The `.word` lines are track pointers. They must point at the track labels. If you add or remove a track, you must update the header and the pointer list consistently; for a first edit, keep the same number of tracks.
 
@@ -213,22 +214,18 @@ For a first pass:
 
 Do not use a word processor. Use a plain text editor that preserves line endings and does not smart-quote characters. The `.s` is assembled by GNU `as`; Unicode punctuation is not valid assembly.
 
-### 2.4 What the metadata comments do
+### 2.4 Where song metadata lives
 
-The `@ wl4-*` comments describe the song:
+The `.s` does not contain `@ wl4-*` metadata. The project owns:
 
-```text
-@ wl4-song: 1
-@ wl4-name: SoundWarioWalk
-@ wl4-bank: 1
-@ wl4-player: 6
-@ wl4-ms: 6
-@ wl4-me: 6
-@ wl4-priority: 10
-@ wl4-echo: 0
-```
+- id and file mapping;
+- display name;
+- bank id;
+- `ms` and `me` track groups.
 
-They are useful for humans and for tools. The importer parses `@ wl4-bank`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, `@ wl4-echo` and `@ wl4-name`; the exact precedence and JSON behavior are documented in [Part 6 §2](tutorials.html#sound-manager-6.md). In particular, the header's bank word is a placeholder: changing `@ wl4-bank` is enough for the bank pointer, but priority/echo must also be changed in the header bytes. `@ wl4-song` is informational only; the manifest `id`/`sFile` selects the target slot.
+These are in `soundmanifest.json` and are edited in the Sound Manager. The manifest `id` and `sFile` choose the target slot; the filename is only a path (`songs/0001.s`).
+
+The song header remains in the `.s` and owns track count, priority and echo. Changing `priority`/`echo` means editing the header `.byte`; changing name/bank/`ms`/`me` means editing the Sound Manager fields.
 
 ### 2.5 Voice selection inside a song
 

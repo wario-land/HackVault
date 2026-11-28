@@ -123,7 +123,7 @@ Read this once now, then come back when a later section uses a term you have for
 | Term | What it actually is in WL4 |
 |---|---|
 | **Song** | One playable piece of music or sound effect. A song is a header plus one or more track byte streams. |
-| **Song Table** | An array of 819 eight-byte entries at `0x98028`. Each entry points at a song header and stores two small player-related values, commonly called `ms` and `me`. |
+| **Song Table** | An array of 819 eight-byte entries at `0x98028`. Each entry points at a song header and stores two 16-bit track-group values, commonly called `ms` and `me`. |
 | **Song slot** | One index in the Song Table. Many slots are empty. The reference export has 659 non-empty songs. |
 | **Song header** | Four bytes of flags/priority/echo, a bank pointer, and a list of track pointers. |
 | **Track** | One MPlay/M4A byte stream. A song can have several tracks, one per musical part. |
@@ -149,8 +149,8 @@ Read this once now, then come back when a later section uses a term you have for
 | **RATS** | The chunk container used by WL4Editor for custom saved data. |
 | **`W4BK`** | The eight-byte trailer that tells the parser which bank id a `SoundBankChunk` represents. |
 | **`W4S2`** | The trailer that stores a sample's stable id and name in a `SoundSampleChunk`. |
-| **MS / ME** | The two small player-related values in a Song Table entry. In the Sound Manager UI they appear as `ms / me`. |
-| **Player** | One of the eight player definitions. Players group songs and carry playback context; `ms`/`me` relate songs to players. |
+| **MS / ME** | `MusicInfo.Trackgroup1`/`Trackgroup2` in a Song Table entry. `ms` selects the MPlay track group; `me` is unused in the vanilla engine. |
+| **Player** | One of the eight MPlay track-group/player definitions. `ms` selects one; `me` is normally the same value in vanilla but is not referenced. |
 
 ---
 
@@ -186,8 +186,8 @@ Each entry is:
 
 ```text
 u32 header_pointer   (GBA pointer, 0x08xxxxxx)
-u16 ms
-u16 me
+u16 ms               Trackgroup1; selects the MPlay track group
+u16 me               Trackgroup2; unused in vanilla
 ```
 
 At file offset `0x98028 + song_id * 8`.
@@ -203,8 +203,8 @@ The header begins with:
 ```text
 +0  u8   track_count
 +1  u8   unknown / flags
-+2  u8   priority
-+3  u8   echo
++2  u8   priority  start/replace gate; higher wins
++3  u8   echo      sound-mode/reverb; bit 7 gates SoundMode
 +4  u32  bank_pointer
 +8  u32  track_pointer[0]
 +12 u32  track_pointer[1]
@@ -221,7 +221,7 @@ The header begins with:
 
 The bank pointer is a real GBA pointer in the ROM. In the exported `.s` it is a **place-holder**, because the bank may move when WL4Editor rebuilds it. The importer fills the actual bank address at save time.
 
-`priority` and `echo` are song-level playback properties. They are not per-instrument settings.
+`priority` and `echo` are song-level playback properties. They are not per-instrument settings. `priority` is a start/replace gate (higher wins); `echo` is the sound-mode/reverb byte. See [Part 6 §2.5](tutorials.html#sound-manager-6.md) for the reverse-engineered details.
 
 ### 4.3 Tracks and MPlay commands
 
@@ -362,56 +362,41 @@ An exported song looks like this (abridged):
 
 ```asm
 @ WL4Editor MPlay source
-@ wl4-song: 1
-@ wl4-name: SoundWarioWalk
-@ wl4-bank: 1
-@ wl4-player: 6
-@ wl4-ms: 6
-@ wl4-me: 6
-@ wl4-priority: 10
-@ wl4-echo: 0
+@ Song metadata lives in soundmanifest.json and the Sound Manager.
+.include "MPlayCompat.s"
 
 .text
 .align 2
 
 .global Song0001
 Song0001:
-.byte 1, 0, 10, 0
+.byte 1, 0, 10, 0   @ NumTrks, unknown, priority, echo
 .byte 0, 0, 0, 0   @ Bank pointer placeholder
 .word Song0001_Track00
 
 Song0001_Track00:
-.byte 0XBC, 0X00, 0XBB, 0X4B, 0XBD, 0X00, 0XBE, 0X2F
-.byte 0XBF, 0X40, 0XD0, 0X3C, 0X64, 0X83, 0X37, 0X34
+.byte VOICE, 0
+.byte PAN, c_v
+.byte N01, 0X3C, 0X64
 ```
 
 The `.s` file contains:
 
-+ metadata comments (`@ wl4-*`) for names, player, priority, echo, and source ids;
 + the song header;
 + one label per track;
-+ the track bytes, usually with a source-offset comment at the end of each line.
++ symbolic command rows for known MPlay commands;
++ raw `.byte` fallback for unknown commands and omitted/running-status runs;
++ the track bytes and their source comments.
+
+Name, id, bank, `ms` and `me` are not in the `.s`; they live in `soundmanifest.json` and the Sound Manager. The header owns track count, priority and echo.
 
 The labels are not decoration. `GOTO`, `PATT`, and `REPT` refer to addresses inside the stream. The exporter turns those addresses into labels, and the assembler resolves them again. If you hand-edit a label or delete a line, you can change the meaning of a jump.
-
-Current exports also start with:
-
-```asm
-.include "MPlayCompat.s"
-```
-
-and use readable command rows such as:
-
-```asm
-.byte VOICE, 0   @ raw: 0XBD, 0X00
-.byte W03       @ raw: 0X83
-```
 
 `MPlayCompat.s` is a clean-room constants file copied next to the songs. A raw fallback row is used for unknown commands and omitted/running-status byte runs; it is still exact input to the assembler.
 
 The bank pointer is deliberately a placeholder. WL4Editor fills it from the model, because the bank may be rebuilt as a `SoundBankChunk` and therefore move.
 
-The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label/metadata convention before the Sound Manager can assemble it. The standalone compiler accepts `.include "MPlayDef.s"` or `.include "MPlayCompat.s"`, but it does not move a header that is at the end of the file.
+The `.s` importer expects this **WL4Editor MPlay source layout**. It is not a general-purpose `mid2agb` file importer. A `.s` produced by another tool can be useful as a reference or as a source of track bytes, but it must be adapted to this header/label layout before the Sound Manager can assemble it. The standalone compiler accepts `.include "MPlayDef.s"` or `.include "MPlayCompat.s"`, but it does not move a header that is at the end of the file.
 
 ---
 
@@ -529,8 +514,8 @@ WL4 also has its own fixed tables and pointers. That is why WL4Editor writes nat
     README.txt
     psg.json
     songs/
-        0001_SoundWarioWalk.s
-        0001_SoundWarioWalk.mid
+        0001.s
+        0001.mid
         ...
     samples/
         0000_InstrumentUkuleleG2.wav
@@ -548,10 +533,10 @@ What each part is for:
 | `samples/*.wav` | Editable PCM view. Import replaces the PCM; the loop/sample parameters need care. |
 | `soundfont/WL4.sf2` | Editable instrument/sample representation for Polyphone and MuseScore. |
 | `psg.json` | Raw PSG records, because SF2 omits PSG. |
-| `soundmanifest.json` | IDs, names, addresses, hashes, file mappings. Do not hand-edit casually. |
+| `soundmanifest.json` | IDs, names, bank, `ms`/`me`, addresses, hashes and file mappings. Do not hand-edit casually. |
 | `README.txt` | A short reminder of the folder layout. |
 
-The manifest is not a decorative index. The importer uses its hashes to decide which files changed. If you edit a file but the manifest still has an old hash, the import may still detect the file change, but it will not know the intended mapping if you renamed files or IDs. Treat the manifest as generated metadata.
+The manifest is the project index. It stores the display names, bank id, `ms`/`me`, file paths and hashes. The importer uses its `id`/`sFile` mapping and hashes to decide what changed. Do not rename a file without updating its `sFile` path.
 
 ---
 

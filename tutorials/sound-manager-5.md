@@ -1,4 +1,4 @@
-﻿# WL4 Sound Manager from Zero, Part 5: Safe Re-export, Selected Actions, and MIDI to `.s`
+# WL4 Sound Manager from Zero, Part 5: Safe Re-export, Selected Actions, and MIDI to `.s`
 
 This chapter covers the workflows added after the first four parts:
 
@@ -17,7 +17,7 @@ The short version:
 
 ## 1. Source format at a glance
 
-Export now writes a symbolic `.s`:
+Export writes a symbolic `.s`:
 
 ```asm
 .include "MPlayCompat.s"
@@ -37,20 +37,20 @@ Unknown commands and omitted/running-status argument runs remain raw `.byte` row
 
 That keeps the source reconstructible even where the disassembler is not fully semantic. `PATT`, `PEND`, `REPT` and `MEMACC` are preserved when written explicitly; the exporter never invents them. For the full instruction table, note-duration gaps and aliases, see [Part 7](tutorials.html#sound-manager-7.md).
 
-## 2. Full export no longer overwrites your `.s`
+## 2. Full export preserves your `.s`
 
 This is the most important safety rule.
 
 When **Export All** runs and the target already contains:
 
 ```text
-songs/0001_SoundWarioWalk.s
+songs/0001.s
 ```
 
 WL4Editor does **not** overwrite that file. It writes the fresh disassembly as:
 
 ```text
-songs/0001_SoundWarioWalk.s.exported.s
+songs/0001.s.exported.s
 ```
 
 The existing `.s` remains the project's authoritative source. This protects:
@@ -89,7 +89,7 @@ Only existing `.s` files are protected.
 
 ## 3. Export Selected without a prior full export
 
-**Export Selected** needs a manifest to merge one entry into. If there is no `soundmanifest.json`, it now runs **Export All** first, with a confirmation message. The selected item is included in that full export, so the selected action is complete.
+**Export Selected** needs a manifest to merge one entry into. If there is no `soundmanifest.json`, it runs **Export All** first, with a confirmation message. The selected item is included in that full export, so the selected action is complete.
 
 Workflow:
 
@@ -165,10 +165,10 @@ The output normally has:
 2. Move the song header to the start of `.text`.
 3. Keep `.include "MPlayDef.s"` or replace it with `.include "MPlayCompat.s"`. The WL4Editor compiler resolves either one.
 4. Keep the bank pointer word as zero; the Sound Manager fills it.
-5. Add the `@ wl4-*` metadata comments.
+5. Do not add `@ wl4-*` metadata. Set name, bank, `ms` and `me` in the Sound Manager after Import All.
 6. Check that `NumTrks` is 1..16.
 7. Map General MIDI Programs to real WL4 bank Programs; do not copy a GM program number blindly into `VOICE`.
-8. Save it under the target song's filename in `songs/`.
+8. Save it as `songs/<id>.s`; the manifest `sFile` path selects that source.
 
 The exported `songs/MPlayCompat.s` is available for standalone EABI assembly.
 
@@ -226,9 +226,9 @@ For a hand-edited or MIDI-converted song:
 - [ ] Keep the original `<id>_*.s`.
 - [ ] Convert MIDI to `.s` with `mid2agb`/`midi2agb`.
 - [ ] Move header first; use `.text`; keep a valid `MPlayCompat.s` include.
-- [ ] Add `@ wl4-*` metadata.
+- [ ] Set name, bank, `ms` and `me` in the Sound Manager.
 - [ ] Map `VOICE` values to real bank Programs.
-- [ ] Put the file in `songs/` under the correct name.
+- [ ] Put the file at the manifest `sFile` path, normally `songs/<id>.s`.
 - [ ] Import All; confirm only the intended song is changed.
 - [ ] Save; listen in mGBA/BizHawk.
 - [ ] If a later Export All writes `.exported.s`, compare instead of assuming

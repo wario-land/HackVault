@@ -12,7 +12,7 @@ It covers:
 + the failure modes that look like "the editor is broken" but are usually a format mismatch;
 + the current limits of the Sound Manager.
 
-The two rules from the earlier chapters still apply:
+The two rules from Parts 1 and 2 apply:
 
 > `.s` is the source of truth; `.mid` is a preview.
 
@@ -33,9 +33,11 @@ For each song, the manifest stores:
   "id": 1,
   "name": "SoundWarioWalk",
   "bankId": 1,
-  "sFile": "songs/0001_SoundWarioWalk.s",
+  "ms": 6,
+  "me": 6,
+  "sFile": "songs/0001.s",
   "sHash": "...",
-  "mFile": "songs/0001_SoundWarioWalk.mid"
+  "mFile": "songs/0001.mid"
 }
 ```
 
@@ -276,7 +278,7 @@ PSG is not in the SF2. If you edit the SF2 and expect a PSG Program to change, i
 4. Keep the `VG...` name.
 5. Save the SF2.
 6. Import All.
-7. Check that the Program is now marked as changed/used.
+7. Check that the Program is marked as changed/used.
 8. Save.
 
 The new preset becomes a simple sample Program. It does not create a new bank and does not create key-split/drum sub-voices.
@@ -450,8 +452,9 @@ Use this table before editing. The short rule is: **change the source layer that
 
 | Goal | Edit this | Leave alone |
 |---|---|---|
-| Song notes, tempo, pan, volume, `VOICE` changes, loop commands | `songs/<id>_*.s` | `songs/<id>_*.mid` (export-only), manifest hashes |
-| Song bank, player, ms/me, priority, echo, display name | the top-of-file metadata in `songs/<id>_*.s`: `@ wl4-bank`, `@ wl4-player`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, `@ wl4-echo`, `@ wl4-name` | the song header's bank placeholder; the writer fills it |
+| Song notes, tempo, pan, volume, `VOICE` changes, loop commands | `songs/<id>.s` | `songs/<id>.mid` (export-only), manifest hashes |
+| Song bank, display name, `ms`, `me` | Sound Manager fields | the song header's bank placeholder; the writer fills it |
+| Song priority, echo | the `.s` header `.byte` row | project metadata fields |
 | Sample PCM/audio | `samples/<id>_*.wav` | the sample's GBA pitch, loop flag, and loop start are not reliably changed by WAV metadata |
 | Sample loop flag/start or GBA pitch | the SoundFont/sample parameters (or a future sample-property editor); do not infer them from the WAV sample rate | `soundmanifest.json` hashes and addresses |
 | Instrument zone, key range, pan, ADSR, drum/key-split layout | `soundfont/WL4.sf2` | `psg.json` |
@@ -459,7 +462,7 @@ Use this table before editing. The short rule is: **change the source layer that
 | PSG program or sub-voice | `psg.json` | `soundfont/WL4.sf2` |
 | New sample | export the project, add the sample to the SF2/new-sample path, then Import All | manifest ids/hashes; let the exporter write them |
 | New simple sample Program | use an unused in-range Program slot via the SF2 import path | existing key-split/drum tables you do not understand |
-| Song name only | `@ wl4-name` in the `.s` | manifest `name` |
+| Song name only | Sound Manager Name field | manifest `name` (updated on Save) |
 | ROM addresses, SHA-1, track addresses, sample ids, bank bases | nothing; these are generated/read-only | every one of them |
 
 Important consequences:
@@ -469,7 +472,7 @@ Important consequences:
 + **An instrument edit belongs in the SF2.** Changing a WAV does not change key ranges, ADSR, pan, or key splits.
 + **A PSG edit belongs in `psg.json`.** SF2 cannot represent PSG, so do not try to force it into the SoundFont.
 + **`soundmanifest.json` is generated index data.** Do not hand-edit `sHash`, `wavHash`, `soundfont.hash`, `romAddress`, or ids. If you rename a file, use the exporter or update the manifest deliberately and re-export.
-+ **`@ wl4-*` metadata is not decorative.** The `.s` importer reads `wl4-bank`, `wl4-player`, `wl4-ms`, `wl4-me`, `wl4-priority`, `wl4-echo`, and `wl4-name` from it.
++ **Project metadata is in the manifest and Sound Manager.** The `.s` contains no `@ wl4-*` comments; name/bank/`ms`/`me` are project fields, while priority/echo are header bytes.
 + **Deleting is not the same as replacing.** See Part 1 for the fixed tables and the missing garbage collector. Prefer replacing or unreferencing an object over deleting it.
 
 A safe single-change workflow is:

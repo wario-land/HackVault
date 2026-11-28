@@ -14,9 +14,9 @@ The default project folder is next to the ROM:
     README.txt
     psg.json
     songs/
-        0001_SoundWarioWalk.s
-        0001_SoundWarioWalk.s.exported.s   (only on a later full export)
-        0001_SoundWarioWalk.mid
+        0001.s
+        0001.s.exported.s   (only on a later full export)
+        0001.mid
         MPlayCompat.s
     samples/
         0000_InstrumentUkuleleG2.wav
@@ -30,115 +30,74 @@ The `.s` files are the authoritative song source. MIDI is a lossy convenience ex
 
 ---
 
-## 2. Song source and import
+## 2. Song source and project metadata
 
-Each `.s` contains:
+A song source contains only song-chunk data:
 
-- metadata comments (`@ wl4-name`, `@ wl4-bank`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, `@ wl4-echo`, ...);
+- `.include "MPlayCompat.s"`;
 - the song header;
 - one track stream per track;
 - labels for `GOTO`/`PATT`/`REPT` targets;
 - symbolic command rows for known commands;
-- raw `.byte` fallback for unknown commands and omitted/running-status runs;
-- `.include "MPlayCompat.s"`.
-
-`Import All` hashes each `.s` against the manifest. Only changed files are staged. On Save, only songs with `changed == true` and `importFromS == true` are assembled. The compiled payload is written as a `SoundSongChunk`, and the Song Table entry is patched directly.
-
-There is no sound-list chunk: WL4 already has direct song-table pointers.
-
-### 2.1 The metadata block
-
-A typical exported song starts with:
+- raw `.byte` fallback for unknown commands and omitted/running-status runs.
 
 ```asm
-@ wl4-song: 1
-@ wl4-name: SoundWarioWalk
-@ wl4-bank: 1
-@ wl4-player: 6
-@ wl4-ms: 6
-@ wl4-me: 6
-@ wl4-priority: 10
-@ wl4-echo: 0
+@ WL4Editor MPlay source
+@ Song metadata lives in soundmanifest.json and the Sound Manager.
+.include "MPlayCompat.s"
+
+.text
+.align 2
+Song0001:
+.byte 1, 0, 10, 0   @ NumTrks, unknown, priority, echo
+.byte 0, 0, 0, 0   @ Bank pointer placeholder
+.word Song0001_Track00
 ```
 
-These comments are not all equivalent. Some are used by the importer, some are only display/model data, and one is ignored.
-
-| Field | What it means | Does it change the ROM on Save? |
-|---|---|---|
-| `@ wl4-song` | Human-readable song id. The importer does not use it. | No |
-| `@ wl4-name` | Display name stored in the in-memory song model. | No; names are not part of the song chunk |
-| `@ wl4-bank` | Bank id selected by this song. | Yes, via the bank pointer written into the header |
-| `@ wl4-player` | Legacy fallback for `wl4-ms`; not a separate player-table id. | Only if `@ wl4-ms` is missing |
-| `@ wl4-ms` | First 16-bit word written to the Song Table entry. | Yes |
-| `@ wl4-me` | Second 16-bit word written to the Song Table entry. | Yes |
-| `@ wl4-priority` | Priority shown by the model/UI. | The compiled **header byte** controls the binary; see below |
-| `@ wl4-echo` | Echo value shown by the model/UI. | The compiled **header byte** controls the binary; see below |
-
-### 2.2 Which file identifies the target slot?
-
-The manifest, not `@ wl4-song`, identifies the target:
+There are no `@ wl4-*` comments in the source. The project owns all song-level metadata:
 
 ```json
 {
-  "songs": [
-    {
-      "id": 1,
-      "sFile": "songs/0001_SoundWarioWalk.s",
-      "sHash": "...",
-      "name": "SoundWarioWalk",
-      "bankId": 1,
-      "ms": 6,
-      "me": 6,
-      "priority": 10,
-      "echo": 0
-    }
-  ]
+  "id": 1,
+  "name": "SoundWarioWalk",
+  "bankId": 1,
+  "ms": 6,
+  "me": 6,
+  "priority": 10,
+  "echo": 0,
+  "sFile": "songs/0001.s",
+  "mFile": "songs/0001.mid"
 }
 ```
 
-`SoundImporter` reads `songs[].id` and uses it to find the ROM slot, then opens the path in `songs[].sFile`. It does **not** read `@ wl4-song`, and it does not infer the slot from the filename alone.
+The fields have distinct owners:
 
-Therefore:
+| Data | Stored in | Edited in |
+|---|---|---|
+| song id / target slot | manifest `id` + `sFile` | project/manifest; not by filename or a comment |
+| display name | manifest | Sound Manager Name field; manifest is updated on Save |
+| bank id | manifest | Sound Manager Bank id field |
+| `ms` Trackgroup1 | manifest + Song Table entry | Sound Manager Track group ms field |
+| `me` Trackgroup2 | manifest + Song Table entry | Sound Manager Track group me field |
+| `priority` | `.s` header byte 2 | `.s` header byte |
+| `echo` | `.s` header byte 3 | `.s` header byte |
+| track count | `.s` header byte 0 + pointer list | `.s` header/pointers |
 
-- changing `@ wl4-song` alone does **nothing**;
-- renaming `0001_SoundWarioWalk.s` without changing `sFile` makes the import report a missing file;
-- the filename is only meaningful because `soundmanifest.json` points at it;
-- `Export Selected` also uses the manifest entry and its `sFile`.
+`ms` is the MPlay track-group/player slot (`mplay_table[ms]`). `me` is preserved as `MusicInfo.Trackgroup2`; the vanilla engine has no reader for it, but the field remains editable for custom uses.
 
-If you really need to reassign a source to a different slot, you must change the manifest `id`/`sFile` pair deliberately. That replaces the target slot and is not a normal editing operation; keep a backup. There is no slot-reassignment UI.
+`priority` is the song start/replace priority. `echo` is the sound-mode/reverb byte; bit 7 enables the SoundMode call and the low 7 bits supply the level. Both are compiled from the header bytes.
 
-### 2.3 Name, bank, ms/me and the JSON
+The Song editor displays **Editable: project source found** when the manifest and `.s` source exist; otherwise it displays **Editing requires Export All** and disables the project fields.
 
-For normal editing, edit the `.s`; do not hand-edit the JSON values.
+The filenames are ID-only:
 
-- `@ wl4-name`: changing it changes the model display name. The manifest `name` is generated display/index metadata; the importer does not read it to set the model name. The ROM itself does not store the name. The existing filename does not change automatically.
-- `@ wl4-bank`: the source value wins over the manifest `bankId`. The bank must exist and be a valid WL4 bank. The bank pointer in the header is a placeholder; Save writes the real pointer. Do not fill it by hand.
-- `@ wl4-ms` and `@ wl4-me`: the source values win over the manifest `ms`/`me`. The importer clamps them to 0..7 and Save writes them into the Song Table entry.
-- `@ wl4-player`: this is only a fallback for `wl4-ms`. Because a normal export also writes `@ wl4-ms`, editing only `@ wl4-player` normally has no effect.
-- `@ wl4-priority` and `@ wl4-echo`: these are parsed into the model, but Save compiles the `.s` header bytes as written. Changing only the comment does not change the compiled priority/echo; change both the comment and the header row.
-
-The header row is the first `.byte` row:
-
-```asm
-.byte 6, 0, 10, 0
-@     ^  ^  ^   ^
-@     |  |  |   +-- echo
-@     |  |  +------ priority
-@     |  +--------- unknown / block byte
-@     +------------ NumTrks
+```text
+songs/0001.s
+songs/0001.mid
+songs/MPlayCompat.s
 ```
 
-Keep `@ wl4-priority` / `@ wl4-echo` and the corresponding header bytes consistent. If they disagree, the header controls the compiled song and the metadata controls the model/export display.
-
-### 2.4 Other things the JSON does not replace
-
-- Track count comes from the header `NumTrks` and its track pointer list, not from a JSON field or an `@ wl4-*` comment.
-- Adding/removing a track requires editing the header and track pointers. If the source explicitly declares `NumTrks` outside 1..16 in a comment, the importer rejects it; Save also validates the compiled binary.
-- `@ wl4-song` is metadata only; it cannot move a song to another slot.
-- The manifest `sHash` is a change detector. Do not hand-edit it to force or suppress an import; let Import All/Export All manage it.
-- `.mid` files are export-only.
-
----
+`Import All` walks `soundmanifest.json`, uses `id`/`sFile`, and applies name/bank/`ms`/`me` from the manifest. A changed source or changed project metadata stages that song. On Save, only changed songs are compiled.
 
 ## 3. Samples
 
@@ -244,7 +203,7 @@ var report = Sound.ImportSoundProject("", true);    // stage + save + reload
 - An instrument key-range/ADSR/pan edit belongs in the SF2.
 - A PSG edit belongs in `psg.json`.
 - `soundmanifest.json` is generated index data; do not hand-edit hashes, addresses or ids unless you are deliberately repairing the manifest.
-- `@ wl4-*` metadata is read by the importer, not decoration.
+- Song name, bank, `ms` and `me` are project metadata; they are edited in the Sound Manager, not in `.s` comments.
 - Export All preserves an existing `.s`; fresh output is `.exported.s`.
 - Import All only assembles changed songs, and only on Save.
 

@@ -142,7 +142,7 @@ Press **Export All**. The default folder is next to the ROM:
 The 672 source is:
 
 ```text
-songs/0672_MusicBgmN00Tutorial.s
+songs/0672.s
 ```
 
 Keep the original file. We will replace it with the adapted MIDI source.
@@ -167,8 +167,7 @@ The practical adapter does this:
   -> define voicegroup000 = 0
   -> replace .section .rodata with .section .text
   -> move the sample_F: header block to the start of .text
-  -> add @ wl4-song / @ wl4-bank metadata
-  -> save as songs/0672_MusicBgmN00Tutorial.s
+  -> save as songs/0672.s
 ```
 
 Make the adaptation by hand in a plain text editor:
@@ -178,11 +177,11 @@ Make the adaptation by hand in a plain text editor:
 3. Define `voicegroup000` as `0`.
 4. Change `.section .rodata` to `.section .text`.
 5. Move the `sample_F:` header block from the end of the file to the beginning of `.text`, before the first track label.
-6. Add the `@ wl4-song`, `@ wl4-name`, `@ wl4-bank`, `@ wl4-player`, `@ wl4-ms`, `@ wl4-me`, `@ wl4-priority`, and `@ wl4-echo` comments at the top. Do not hand-write a bank pointer into the header; the Sound Manager fills the placeholder.
+6. Keep `NumTrks`, priority and echo in the header. Do not add `@ wl4-*` metadata; song name, bank, `ms` and `me` are project fields in the Sound Manager and `soundmanifest.json`.
 7. Change the `VOICE` values as listed in the mapping table above.
-8. Save the result as `songs/0672_MusicBgmN00Tutorial.s`.
+8. Save the result as `songs/0672.s`.
 
-The `@ wl4-*` comments are read by the importer; they are not decorative. `MPlayCompat.s` is the clean-room include shipped with the project; do not commit a local Nintendo `MPlayDef.s` copy.
+The manifest maps `id` 672 to `songs/0672.s`; the filename itself does not select the slot. `MPlayCompat.s` is the clean-room include shipped with the project.
 
 The header block must start with:
 
@@ -197,11 +196,11 @@ sample_F:
 ...
 ```
 
-The bank pointer word is deliberately zero. The Sound Manager overwrites it with bank 3 when it saves the song.
+The bank pointer word is deliberately zero. The Sound Manager writes the bank pointer selected by the project when it saves the song.
 
 ### Why the GBA pointer detail matters
 
-An earlier build assembled the `.s` at the **file offset** of the new chunk. That made track pointers look like `0x0078F99C` instead of `0x0878F99C`. The chunk validation accepted file offsets, but the game expects GBA pointers. The fix is in `SoundSAssembler`: link at `dataAddress + 0x08000000`, then copy the resulting bytes back to the file offset.
+Track pointers in the assembled song are GBA pointers. The compiler links the `.s` at `dataAddress + 0x08000000` and copies the resulting bytes back to the ROM file offset.
 
 If you see a song that is silent or immediately ends after a save, check the track pointer values in the song header. A pointer below `0x08000000` is suspicious.
 
@@ -219,11 +218,13 @@ The dialog reports:
 1 song(s), 0 sample(s) and 0 program(s) staged for import.
 ```
 
-The Sound Manager now shows:
+The Sound Manager shows:
 
 ```text
 Changed: 1
 ```
+
+Before saving, open the song detail and set its project fields: Name, Bank id, Track group ms and Track group me. These are stored in the manifest and Song Table; they are not read from the `.s`.
 
 ![Changed song](tutorials/images/sound-manager/04-changed.png)
 
@@ -323,8 +324,8 @@ That is a real feature, not a small UI tweak. For now, the external bridge above
 - [ ] Export All; keep the original 672 `.s`.
 - [ ] Build `mid2agb`.
 - [ ] `mid2agb input.mid output.s -F`.
-- [ ] Adapt the `.s`: MPlayCompat/MPlayDef include, `.text`, header first, metadata.
-- [ ] Replace `songs/0672_*.s`.
+- [ ] Adapt the `.s`: MPlayCompat/MPlayDef include, `.text`, header first; set name/bank/ms/me in the Sound Manager.
+- [ ] Replace `songs/0672.s`.
 - [ ] Import All; check `Changed`.
 - [ ] Configure ARM EABI in Patch Manager.
 - [ ] Save; reopen; confirm State `Custom` and Tracks 6.

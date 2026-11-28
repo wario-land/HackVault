@@ -14,7 +14,7 @@ It is a **source-level front end**, not a general GAS replacement. It does not o
 - Checks a declared `NumTrks` is in 1..16.
 - Compiles with ARM EABI.
 - Rejects output larger than 64 KB.
-- Does not require `@ wl4-*` metadata or a project manifest.
+- Uses a song source with no project metadata comments; project metadata lives in `soundmanifest.json` and the Sound Manager.
 
 It does **not**:
 
@@ -226,7 +226,7 @@ The compiler does not decide whether they are smaller or safer than an expanded 
 - Header must be at the start of `.text`.
 - `.section .rodata` is not normalized.
 - A raw `mid2agb` file with the header at the end must be adapted.
-- No `@ wl4-*` metadata is required by the compiler; the Sound Manager import path still uses it.
+- The compiler does not read song project metadata; name, bank, `ms` and `me` are not in the `.s`.
 - No Nintendo `MPlayDef.s` is distributed with WL4Editor.
 - The compiler does not accept every arbitrary GAS macro or expression; it is a controlled subset for MPlay song sources.
 - No automatic optimization.
